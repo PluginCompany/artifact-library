@@ -139,7 +139,7 @@ const contentChecks = () => {
   const stats = {
     words: words(document.body.innerText || ''), chapters: chapters.length, paragraphs: visible('p'), longestParagraphWords: longest,
     visuals: Array.from(document.querySelectorAll(VISUAL + ', ul, ol')).filter(v => isVisual(v) && shown(v) && !part(v)).length,
-    tables: visible('table'), images: visible('img, picture, video'), diagrams: visible('svg, canvas, [data-flow], [data-diagram], .chart'),
+    tables: visible('table'), images: visible('img, picture, video'), diagrams: visible('svg, canvas, [data-flow], [data-diagram], .kit-diagram, .chart'),
     controls: visible('button, input, select, textarea'), navLinks: navTargets.size
   };
   return { findings, stats };
@@ -241,6 +241,7 @@ export class Linter {
         if (screenshots) shots.push(await screenshot(page, width, 'light'));
         if (screenshots && width === ordered[ordered.length - 1]) {
           await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(300);
+          await waitForDiagrams(page, 2500);
           shots.push(await screenshot(page, width, 'dark'));
         }
       } finally { await context.close().catch(() => {}); }
@@ -285,7 +286,16 @@ async function settle(page: Page) {
       new Promise(resolve => setTimeout(resolve, 3000))
     ]);
   });
+  await waitForDiagrams(page, 4000);
   await page.waitForTimeout(700);
+}
+
+async function waitForDiagrams(page: Page, timeout: number) {
+  await page.waitForFunction(
+    () => document.querySelectorAll('.kit-diagram:not([data-state]), .kit-diagram[data-drawing]').length === 0,
+    undefined,
+    { timeout },
+  ).catch(() => {});
 }
 
 async function screenshot(page: Page, width: number, theme: 'light' | 'dark'): Promise<LintScreenshot> {

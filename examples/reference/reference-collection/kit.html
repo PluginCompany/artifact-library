@@ -349,60 +349,69 @@ const stop = Kit.data.watch("state.", docs =&gt; render(docs));   // live update
 
     <section id="diagram">
       <h2 class="stitch">Diagrams</h2>
-      <p class="muted">Anything with branches, loops or more than one actor: write <a href="https://mermaid.js.org/intro/">Mermaid</a> text and the kit draws it in the page's colours, in both styles and modes. Flowcharts, sequence, class, state and ER diagrams, Gantt charts, mind maps, timelines, git graphs, quadrant, sankey, XY charts, architecture and more. Readers zoom (buttons, <kbd>Ctrl</kbd> + wheel, <kbd>+</kbd>/<kbd>−</kbd>), open it full screen, view and copy the source and download an SVG. Put the text in a <code>&lt;script type="text/plain"&gt;</code> child so <code>&lt;</code> and <code>&gt;</code> need no escaping. Keep <code>[data-flow]</code> for a short linear process with the files each step touches.</p>
+      <p class="muted">Anything with branches, loops or more than one actor: write <a href="https://mermaid.js.org/intro/">Mermaid</a> text and the kit draws it with <a href="https://zawadzkib.github.io/very-nice-mermaid/">very-nice-mermaid</a> in the page's colours, in every style and mode. Flowcharts, sequence, class and state diagrams render natively with crisp orthogonal routing, edge bridges and semantic node roles (<code>:::frontend</code>, <code>:::backend</code>, <code>:::database</code>, <code>:::cloud</code>, <code>:::security</code>, <code>:::messagebus</code>, <code>:::external</code>); ER, Gantt, mind maps, timelines, git graphs, quadrant and XY charts render through the lazily loaded Mermaid fallback. Readers zoom (buttons, <kbd>Ctrl</kbd> + wheel, <kbd>+</kbd>/<kbd>−</kbd>), open it full screen, view and copy the source and download an SVG. Put the text in a <code>&lt;script type="text/plain"&gt;</code> child so <code>&lt;</code> and <code>&gt;</code> need no escaping. Keep <code>[data-flow]</code> for a short linear process with the files each step touches.</p>
       <div class="table-wrap" style="margin-top:14px"><table class="table compact">
         <thead><tr><th>Attribute</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td><code>data-diagram</code></td><td>Marks the block; the Mermaid text is its <code>&lt;script type="text/plain"&gt;</code> child or its text. <code>&lt;pre class="mermaid"&gt;</code> works too. JSON <code>{source, caption, layout, look, title, name}</code> or <code>data-diagram-src="PLAN.arch"</code> (a string or that object) keep it in <code>data.js</code>; <code>Kit.diagram(el, spec)</code> from a script</td></tr>
+          <tr><td><code>data-diagram</code></td><td>Marks the block; the Mermaid text is its <code>&lt;script type="text/plain"&gt;</code> child or its text. <code>&lt;pre class="mermaid"&gt;</code> works too. JSON <code>{source, caption, title, theme, look, edges, bridges, name}</code> or <code>data-diagram-src="PLAN.arch"</code> (a string or that object) keep it in <code>data.js</code>; <code>Kit.diagram(el, spec)</code> from a script</td></tr>
           <tr><td><code>data-caption</code>, <code>data-title</code></td><td>A line under the drawing; the accessible name (and the SVG file name, or <code>data-name</code>)</td></tr>
-          <tr><td><code>data-layout="elk"</code></td><td>ELK layout for big or dense graphs: fewer crossings and straighter edges than the default</td></tr>
-          <tr><td><code>data-look="hand"</code></td><td>A hand-drawn look for sketches and early ideas</td></tr>
+          <tr><td><code>data-theme="arch"</code></td><td>Architecture look: monospace labels, auto-coloured semantic edges (request, cache, async, exception) and a legend; follows light/dark mode. Also <code>"fancy"</code> for curved edges and subtle shadows</td></tr>
+          <tr><td><code>data-look="sketch"</code></td><td>A hand-drawn Excalidraw-like look for sketches and early ideas (also accepts <code>"hand"</code>)</td></tr>
         </tbody>
       </table></div>
-      <div class="demo-block"><header><b>Flowchart with a caption</b></header><div class="demo">
+      <div class="demo-block"><header><b>Flowchart with semantic roles and a caption</b></header><div class="demo">
         <div data-diagram data-caption="A page goes back to the agent until lint passes and the reader is happy.">
           <script type="text/plain">
             flowchart LR
-              A[Agent writes the page] --> B{artifact lint}
+              A[Agent writes the page]:::frontend --> B{artifact lint}:::security
               B -- errors --> A
-              B -- clean --> C[(Version stored)]
-              C --> D[Reader comments and answers]
+              B -- clean --> C[(Version stored)]:::database
+              C --> D[Reader comments and answers]:::accent
               D -- artifact feedback --> A
           </script>
         </div>
       </div></div>
-      <div class="demo-block"><header><b>A bigger graph with the ELK layout</b></header><div class="demo">
-        <div data-diagram data-layout="elk" data-title="Module dependencies">
+      <div class="demo-block"><header><b>Architecture graph with <code>data-theme="arch"</code></b></header><div class="demo">
+        <div data-diagram data-theme="arch" data-title="Module dependencies">
           <script type="text/plain">
             flowchart TD
-              cli[cli.ts] --> client[client.ts] & ops[operations.ts] & tools[cli-tools.ts]
-              mcp[mcp.ts] --> client & ops
-              server[server.ts] --> app[app.ts]
-              app --> storage[storage.ts] & data[data.ts] & serving[serving.ts] & lint[lint.ts] & libs[libs.ts]
-              lint --> previews[previews.ts]
+              cli[cli.ts]:::frontend --> client[client.ts]:::backend & ops[operations.ts]:::backend & tools[cli-tools.ts]:::backend
+              mcp[mcp.ts]:::external --> client & ops
+              server[server.ts]:::backend --> app[app.ts]:::backend
+              app --> storage[(storage.ts)]:::database & data[data.ts]:::backend & serving[serving.ts]:::backend & lint[lint.ts]:::security & libs[libs.ts]:::cloud
+              lint --> previews[previews.ts]:::messagebus
               previews --> storage
               data --> storage
               serving --> storage
           </script>
         </div>
       </div></div>
-      <div class="demo-block"><header><b>Sequence diagram</b></header><div class="demo">
+      <div class="demo-block"><header><b>Sequence diagram with automatic participant roles</b></header><div class="demo">
         <div data-diagram>
           <script type="text/plain">
             sequenceDiagram
-              participant R as Reader
-              participant S as Server
-              participant A as Agent
-              A->>S: artifact wait my-report
-              R->>S: marks an issue on a screenshot
+              participant R as Browser
+              participant S as API Server
+              participant A as Agent Worker
+              A->>S: query wait my-report
+              R->>S: POST screenshot annotation
               S-->>A: annotations.shots-login
-              Note over A: fixes the page
-              A->>S: artifact update my-report
-              A->>S: reply under the mark
+              A->>S: PUT update my-report
+              A->>S: publish reply event
           </script>
         </div>
       </div></div>
-      <p class="muted" style="margin-top:12px">Diagrams are drawn by Mermaid (with ELK) that the artifact server serves once at <code>/_artifact/libs/</code>, so it is not copied into every <code>kit/</code>. Opened from disk, a diagram shows its source. A syntax error shows what and where in place, and as a console error that <code>artifact lint</code> reports. For a one-off visual Mermaid cannot draw (a force graph, a treemap), <code>const d3 = await Kit.libs.load("d3")</code>; take colours from <code>Kit.libs.color("--accent")</code> and redraw on <code>kit:theme</code>.</p>
+      <div class="demo-block"><header><b>Hand-drawn sketch with <code>data-look="sketch"</code></b></header><div class="demo">
+        <div data-diagram data-look="sketch" data-title="Draft sync sketch">
+          <script type="text/plain">
+            flowchart LR
+              Draft([Draft page]):::frontend --> Review{Looks right?}
+              Review -- yes --> Ship[(Publish v2)]:::success
+              Review -- tweak --> Draft
+          </script>
+        </div>
+      </div></div>
+      <p class="muted" style="margin-top:12px">Diagrams are drawn by <code>very-nice-mermaid</code> (with a lazy Mermaid fallback for ER, Gantt, pie and other types), served once at <code>/_artifact/libs/</code> so it is not copied into every <code>kit/</code>. Opened from disk, a diagram shows its source. A syntax error shows what and where in place, and as a console error that <code>artifact lint</code> reports. For a one-off visual Mermaid cannot draw (a force graph, a treemap), <code>const d3 = await Kit.libs.load("d3")</code>; take colours from <code>Kit.libs.color("--accent")</code> and redraw on <code>kit:theme</code>.</p>
     </section>
 
     <section id="compare">

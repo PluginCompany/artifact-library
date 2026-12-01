@@ -173,19 +173,28 @@ Several lanes: `{"rows": [{"label": "Publishing", "steps": [...]}, {"label": "Se
 
 Layouts: `grid`, `masonry`, `strip`, `sidebar` (a numbered walkthrough), `annotated`, `compare` (drag a divider between two images).
 
-**Mermaid diagram** — anything with branches, loops or more than one actor. `[data-flow]` stays the better choice for a short linear process where each step names its files; everything else is Mermaid: `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `classDiagram`, `gantt`, `timeline`, `mindmap`, `sankey-beta`, `architecture-beta`, `quadrantChart`, `xychart-beta`, `gitGraph`, `block-beta` and more. Put the text in a `<script type="text/plain">` child so `<`, `>` and `&` stay as written. Big graphs read better with `data-layout="elk"`. Keep one idea per diagram (about 15 nodes at most); split a bigger picture into several, each with a caption. The kit colours it from the page's tokens, redraws it in dark mode and gives readers zoom, full screen, the source and an SVG download. A syntax error shows in place with its line and is a console error, so `artifact lint` reports it.
+**Mermaid diagram (`very-nice-mermaid`)** — anything with branches, loops or more than one actor. `[data-flow]` stays the better choice for a short linear process where each step names its files; everything else is Mermaid in `<div data-diagram>` with a `<script type="text/plain">` child so `<`, `>` and `&` stay as written.
+
+- **How diagram types render:** `flowchart` / `graph`, `sequenceDiagram`, `classDiagram` and `stateDiagram-v2` use `very-nice-mermaid`'s native engine (clean orthogonal elbow routing, lane separation, edge bridges and crisp shapes; flowcharts load zero Mermaid runtime). Other Mermaid types (`erDiagram`, `gantt`, `pie`, `gitGraph`, `quadrantChart`, `mindmap`, `timeline`, `xychart-beta`, …) render through the lazy Mermaid fallback styled from the same kit tokens.
+- **Semantic roles and presets:** in flowcharts, tag nodes with built-in role classes — `:::frontend`, `:::backend`, `:::database`, `:::cloud`, `:::security`, `:::messagebus`, `:::external`, or `:::accent`, `:::success`, `:::warn`, `:::danger` — to give architecture diagrams instant visual hierarchy in both light and dark modes. Add `data-theme="arch"` for monospace architecture styling with auto-coloured semantic edges (request, cache, async, exception) and a bottom legend; `data-theme="fancy"` for curved edges and subtle drop shadows; `data-look="sketch"` for a hand-drawn look (works on native flowchart, sequence, class and state diagrams).
+- **Authoring rules for clean `very-nice-mermaid` output:**
+  - **No hyphens in flowchart IDs:** node IDs, subgraph IDs and class names must use letters, digits and underscores only (`api_gw`, `webApp` — never `api-gw` or `:::my-role`). Labels inside brackets/quotes can use any text.
+  - **Use standard flowchart shapes:** rect `[]`, rounded `()`, stadium `([])`, subroutine `[[]]`, cylinder `[()]`, parallelogram `[/ /]` / `[\ \]`, circle `(())`, hexagon `{{}}`, diamond `{}`. Avoid asymmetric `A>text]`, trapezoids, double circles and `@{ shape: ... }`.
+  - **Connect nodes, not subgraphs:** draw edges between nodes inside a `subgraph`, not to the subgraph ID itself, and avoid `direction` inside subgraphs.
+  - **Sequence diagrams:** name participants with clear system terms (`User`, `Web App`, `API Gateway`, `Auth Service`, `Redis`, `PostgreSQL`, `Kafka`) so `very-nice-mermaid` assigns role colours and sub-labels automatically, and use descriptive arrow labels (`GET /orders`, `cache hit`, `publish event`, `401 rejected`) for semantic edge colouring. Linear participant-and-message flows (with optional activations `->>+` / `-->>-`) get the native renderer; diagrams that need `Note`, `alt`/`opt`/`loop`/`rect` or `box` automatically route to the Mermaid fallback so nothing is lost.
+  - **State and class diagrams:** flat state machines (`[*]` + states + transitions) and class diagrams without `namespace`/`note` get the native renderer; nested `state { … }` or `note` automatically route to the Mermaid fallback.
+  - **Scope and accessibility:** keep one idea per diagram (about 15 nodes at most); split a bigger picture into several, each with `data-caption`. Optional `accTitle:` and `accDescr:` lines populate SVG `<title>`/`<desc>`.
+
+The kit colours diagrams from the page's tokens, redraws them on theme/style changes and gives readers zoom, full screen, source view and SVG download. A syntax error shows in place with its line and logs a console error, so `artifact lint` reports it.
 
 ```html
-<div data-diagram data-caption="A reader's note reaches the agent without a new version.">
+<div data-diagram data-theme="arch" data-caption="A reader's note reaches the agent without a new version.">
   <script type="text/plain">
-    sequenceDiagram
-      participant R as Reader
-      participant S as Server
-      participant A as Agent
-      R->>S: save a mark on a screenshot
-      A->>S: artifact wait
-      S-->>A: feedback
-      A->>S: artifact data append (reply)
+    flowchart LR
+      Reader([Browser]):::frontend -- "save annotation" --> Server[Artifact Server]:::backend
+      Server -- "write JSON" --> Store[(Data Volume)]:::database
+      Agent[Agent CLI]:::external -- "wait query" --> Server
+      Server -- "emit feedback" --> Agent
   </script>
 </div>
 ```

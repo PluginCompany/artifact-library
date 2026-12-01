@@ -46,10 +46,10 @@
                            on the artifact server upgraded to Shiki (230+ languages, VS Code grammars), diffs too.
                            data-numbers (data-start="12") shows line numbers, data-lines="3-5,9" marks lines
                            — Kit.highlight(text, lang) returns the built-in HTML, Kit.highlightAsync(text, lang) the best
-     [data-diagram]        Mermaid diagram (flowchart, sequence, class, state, ER, gantt, mindmap, timeline, sankey,
-                           architecture, …) from a <script type="text/plain"> child, the element's text, JSON
-                           {source, caption, title, layout:"elk", look:"handDrawn"} or window[data-diagram-src];
-                           also pre.mermaid / div.mermaid. data-caption, data-layout="elk" (big graphs), data-look.
+     [data-diagram]        Mermaid diagram rendered by very-nice-mermaid (native flowchart, sequence, class, state;
+                           other Mermaid types via lazy fallback) from a <script type="text/plain"> child, the element's
+                           text, JSON {source, caption, title, theme, look, edges, bridges} or window[data-diagram-src];
+                           also pre.mermaid / div.mermaid. data-caption, data-theme="arch"|"fancy", data-look="sketch".
                            Kit colours, redrawn on theme/style changes; zoom, full screen, source, SVG download.
                            A syntax error shows in place with its line — Kit.diagram(el, spec), Kit.diagram.render(text)
 
@@ -1687,7 +1687,10 @@
     }
     for (let i = 0; i < 8; i++) { vars["git" + i] = series[i % 5]; vars["gitBranchLabel" + i] = dark ? t("ground") : "#ffffff"; vars["gitInv" + i] = panel; }
     vars.commitLabelColor = ink; vars.commitLabelBackground = soft; vars.tagLabelColor = ink; vars.tagLabelBackground = aSoft; vars.tagLabelBorder = accent;
-    return { vars, dark, font: getComputedStyle(document.body).fontFamily };
+    const rs = getComputedStyle(document.documentElement);
+    const mono = rs.getPropertyValue("--mono").trim();
+    const radius = parseFloat(rs.getPropertyValue("--radius")) || 8;
+    return { vars, dark, font: getComputedStyle(document.body).fontFamily, mono, radius };
   }
   function diagramSpec(el) {
     const src = el.getAttribute("data-diagram-src"), raw = (el.getAttribute("data-diagram") || "").trim();
@@ -1695,8 +1698,9 @@
     if (src && spec == null) throw new Error(`nothing at window.${src}`);
     spec = typeof spec === "string" ? { source: spec } : { ...(spec || {}) };
     if (!spec.source) { const s = $(':scope > script[type="text/plain"], :scope > script[type="text/x-mermaid"]', el); spec.source = s ? s.textContent : el.textContent; }
-    for (const k of ["layout", "look", "caption", "title", "name"]) if (spec[k] == null && el.dataset[k]) spec[k] = el.dataset[k];
-    if (spec.look === "hand" || spec.look === "sketch") spec.look = "handDrawn";
+    for (const k of ["theme", "look", "style", "edges", "bridges", "layout", "caption", "title", "name"]) if (spec[k] == null && el.dataset[k]) spec[k] = el.dataset[k];
+    if (spec.look === "hand" || spec.look === "handDrawn" || spec.look === "sketch" || spec.style === "sketch") spec.look = "sketch";
+    if (typeof spec.bridges === "string") spec.bridges = spec.bridges !== "false";
     return spec;
   }
   const diagramsLive = new Set();
@@ -1750,9 +1754,11 @@
     };
     async function draw() {
       const gen = ++st.gen;
+      node.dataset.drawing = "1";
       let lib;
       try { lib = await Kit.libs.load("diagram"); }
       catch (e) {
+        delete node.dataset.drawing;
         node.dataset.state = "source";
         canvas.innerHTML = `<p class="kit-dg-note">Diagrams are drawn by the artifact server; this copy shows the Mermaid source.</p>`;
         showSource(true); return;
@@ -1760,19 +1766,24 @@
       try {
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
         const theme = diagramTheme();
-        const r = await lib.render(source, { vars: theme.vars, dark: theme.dark, font: theme.font, look: spec.look, layout: spec.layout });
+        const r = await lib.render(source, {
+          vars: theme.vars, dark: theme.dark, font: theme.font, mono: theme.mono, radius: theme.radius,
+          look: spec.look, theme: spec.theme, edges: spec.edges, bridges: spec.bridges, layout: spec.layout,
+        });
         if (gen !== st.gen) return;
         canvas.innerHTML = r.svg;
         const svg = $("svg", canvas), vb = svg && svg.viewBox && svg.viewBox.baseVal;
-        if (!svg) throw new Error("Mermaid returned no drawing");
+        if (!svg) throw new Error("Diagram renderer returned no drawing");
         st.svg = svg; st.w = vb && vb.width ? vb.width : svg.getBBox().width; st.h = vb && vb.height ? vb.height : svg.getBBox().height;
         svg.removeAttribute("height"); svg.style.maxWidth = "none";
         svg.setAttribute("role", "img"); if (!svg.getAttribute("aria-label") && !svg.querySelector("title")) svg.setAttribute("aria-label", label);
+        delete node.dataset.drawing;
         node.dataset.state = "ready"; node.dataset.type = r.type || "";
         zoom(st.z, false);
         node.dispatchEvent(new CustomEvent("kit:diagram", { bubbles: true, detail: { type: r.type, svg } }));
       } catch (e) {
         if (gen !== st.gen) return;
+        delete node.dataset.drawing;
         node.dataset.state = "error"; st.svg = null;
         canvas.innerHTML = `<p class="kit-block-error">This diagram could not be drawn${e.line ? ` (line ${e.line})` : ""}: ${ex(e.message)}</p>`;
         if (e.line) { pre.dataset.lines = String(e.line); delete pre.dataset.hl; }
@@ -1821,7 +1832,7 @@
   }
   Kit.diagram = diagram;
   // Draw Mermaid text to an SVG string yourself (custom layouts): kit colours unless opts.vars says otherwise.
-  Kit.diagram.render = async (source, opts = {}) => { const lib = await Kit.libs.load("diagram"), th = diagramTheme(); return (await lib.render(dedentText(source), { vars: th.vars, dark: th.dark, font: th.font, ...opts })).svg; };
+  Kit.diagram.render = async (source, opts = {}) => { const lib = await Kit.libs.load("diagram"), th = diagramTheme(); return (await lib.render(dedentText(source), { vars: th.vars, dark: th.dark, font: th.font, mono: th.mono, radius: th.radius, ...opts })).svg; };
   Kit.diff.parse = parsePatch;
   Kit.diff.lines = (before, after) => rowsFromTexts(before, after);
 

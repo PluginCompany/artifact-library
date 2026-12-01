@@ -79,7 +79,7 @@ For common jobs there is a polished reference on the server that agents copy and
 
 ```bash
 docker run -d --name artifacts -p 3000:3000 -v artifact-data:/data \
-  -e PUBLIC_BASE_URL=http://localhost:3000 ghcr.io/plugincompany/artifact-library:0.15.1
+  -e PUBLIC_BASE_URL=http://localhost:3000 ghcr.io/plugincompany/artifact-library:0.16.0
 ```
 
 **2. Install the CLI** — standalone binaries, no Node.js needed
@@ -218,13 +218,13 @@ The kit turns plain markup into the parts agents need most, so a page made from 
 |---|---|
 | `[data-questions]` | Decisions as option cards with trade-offs and a recommended default, on their own page or inside a plan or review; the agent can reply on each question |
 | `[data-steps]` | A shared checklist with progress, owners, due dates and a note per step; the agent can reply on each step |
-| `[data-diagram]`, `pre.mermaid` | Mermaid diagrams, with the ELK layout for big graphs |
+| `[data-diagram]`, `pre.mermaid` | Mermaid diagrams rendered with `very-nice-mermaid` (semantic roles, arch theme, sketch mode) |
 | `[data-diff]`, `pre[data-lang]` | Code diffs and syntax colouring (`data-numbers`, `data-lines`) |
 | `[data-gallery]`, `img[data-lightbox]`, `img[data-src]` | Galleries in six layouts with notes on the image, a full-size viewer, lazy images |
 | `img[data-annotate]` | Readers' marks on a screenshot, shown on the page |
 | `[data-toc]`, `[data-flow]`, `[data-risks]`, `table.compare`, `.ba`, `.delta` | Chapter menu, flow diagram, risk table, comparison table, before/after, what changes |
 
-Diagrams and code colouring use Mermaid, ELK and Shiki, served once by the server at `/_artifact/libs/` instead of being copied into every artifact; pages load only what they use. Each block is documented with a live example in the style guide.
+Diagrams and code colouring use `very-nice-mermaid` (with a lazy Mermaid fallback for non-native diagram types) and Shiki, served once by the server at `/_artifact/libs/` instead of being copied into every artifact; pages load only what they use. Each block is documented with a live example in the style guide.
 
 ### Built for agents — all of them
 
@@ -265,7 +265,7 @@ flowchart LR
 - **Versions:** every publication is a complete snapshot of a folder, stored once and served at `/artifacts/<slug>/_versions/<n>/`. The stable link `/artifacts/<slug>/` redirects to the latest.
 - **Toolbar:** a small version toolbar is injected into HTML on the way out; the stored bytes never change.
 - **Previews and lint:** rendered by a headless Chromium inside the full image.
-- **Browser libraries:** Mermaid, ELK, Shiki and d3 are served once at `/_artifact/libs/` for every artifact on the server; kit pages load only what they use.
+- **Browser libraries:** `very-nice-mermaid` (with lazy Mermaid fallback), Shiki and d3 are served once at `/_artifact/libs/` for every artifact on the server; kit pages load only what they use.
 - **Saved data:** answers, comments, marks and live state are small JSON documents next to the versions, read and written through `/api/v1/artifacts/<slug>/data`.
 
 ## Using it with agents

@@ -4,6 +4,17 @@ All notable changes to Artifact Library. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-02
+
+### Changed
+- **Diagrams now render with `very-nice-mermaid`.** `/_artifact/libs/diagram.js` replaces the old Mermaid + ELK bundle with `very-nice-mermaid` (`0.7.3`) and removes `@mermaid-js/layout-elk` (`elkjs`). Flowcharts render natively with orthogonal elbow routing, lane separation, edge bridges and zero Mermaid runtime download; clean `sequenceDiagram`, `classDiagram` and `stateDiagram-v2` diagrams use `very-nice-mermaid`'s native re-skinned renderer; diagrams using `Note`/`alt`/`loop`/nested states and other Mermaid types (`erDiagram`, `gantt`, `pie`, `gitGraph`, `quadrantChart`, `mindmap`, `xychart-beta`, …) render through the lazily loaded Mermaid fallback styled with the page's kit tokens. Served from `/_artifact/libs/`, so already-published artifacts get the upgrade without republishing.
+- **Semantic node roles, architecture preset and sketch mode.** Flowcharts support built-in role classes (`:::frontend`, `:::backend`, `:::database`, `:::cloud`, `:::security`, `:::messagebus`, `:::external`, `:::accent`, `:::success`, `:::warn`, `:::danger`) tuned to Clean, Porcelain and Bold in light and dark modes. Add `data-theme="arch"` for monospace architecture graphs with auto-coloured semantic edges and a legend, `data-theme="fancy"` for curved edges with subtle shadows, or `data-look="sketch"` for a hand-drawn look.
+- **Skill and style guide authoring rules.** `SKILL.md`, `references/writing.md`, `references/building-artifacts.md`, the agent guide and the style guide (`kit.html`) document `very-nice-mermaid` features and authoring rules (no hyphens in flowchart IDs, supported shapes, semantic roles, linear sequences and flat state machines).
+
+### Fixed
+- `artifact lint` and server previews now wait for `.kit-diagram` blocks to finish rendering (including after switching to dark mode) and count `.kit-diagram` blocks in `stats.diagrams`.
+- Multiple inline diagrams on the same page namespace their `<defs>` marker and filter IDs per instance, preventing ID collisions, and state/class diagram bounds expand for overhanging edge labels.
+
 ## [0.15.1] - 2026-11-27
 
 ### Fixed

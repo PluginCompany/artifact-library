@@ -1104,7 +1104,7 @@ details.kit-st-fail .in{font-size:14px}
   .flow-step,.ba>figure,.delta>*{break-inside:avoid}
   .shell{display:block}
   .main{padding:0}
-  .card,.panel,.stat,.chart-card,.frame,.steps>li,.timeline>li,figure{break-inside:avoid;box-shadow:none}
+  .card,.panel,.stat,.chart-card,.frame,.steps>li,.timeline>li,figure,.kit-diagram{break-inside:avoid;box-shadow:none}
   h1,h2,h3,h4{break-after:avoid}
   .reveal,.rise{opacity:1!important;transform:none!important;animation:none!important}
   details.fold>.in{display:grid!important}

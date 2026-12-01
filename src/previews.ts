@@ -88,6 +88,11 @@ export class Previews {
               new Promise(resolve => setTimeout(resolve, 2000))
             ]);
           });
+          await page.waitForFunction(
+            () => document.querySelectorAll('.kit-diagram:not([data-state]), .kit-diagram[data-drawing]').length === 0,
+            undefined,
+            { timeout: 3000 },
+          ).catch(() => {});
           await page.waitForTimeout(500);
           await mkdir(directory, { recursive: true });
           await page.screenshot({ path: temp, type: 'png', fullPage: false, animations: 'disabled', timeout: 10000 });

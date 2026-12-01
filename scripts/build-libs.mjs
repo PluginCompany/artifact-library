@@ -1,8 +1,8 @@
 // Builds ./libs/dist: the shared browser libraries the server serves at /_artifact/libs/ (see src/libs.ts).
 // Sources are the small adapters in libs/src/ — the only interface kit.js uses — bundled with esbuild:
-//   diagram.js    Mermaid + the ELK layout          Kit.diagram, [data-diagram]
-//   highlight.js  Shiki (JavaScript regex engine)   pre[data-lang], diffs
-//   d3.js         d3                                Kit.libs.load("d3")
+//   diagram.js    very-nice-mermaid (+ lazy mermaid) Kit.diagram, [data-diagram]
+//   highlight.js  Shiki (JavaScript regex engine)    pre[data-lang], diffs
+//   d3.js         d3                                 Kit.libs.load("d3")
 // Entry files keep their names (pages ask for them); everything else is a content-hashed chunk under
 // chunks/, so diagram types and grammars load only when a page uses them. libs/dist/manifest.json
 // lists versions; LICENSES.txt carries the licence of every package that ended up in the bundle.
@@ -14,6 +14,8 @@ import path from 'node:path';
 const root = path.resolve(new URL('..', import.meta.url).pathname);
 const out = path.join(root, 'libs/dist');
 const entries = ['diagram', 'highlight', 'd3'];
+const version = async name => JSON.parse(await readFile(path.join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
+const vnmVersion = await version('very-nice-mermaid');
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
@@ -31,28 +33,35 @@ const result = await build({
   chunkNames: 'chunks/[name]-[hash]',
   metafile: true,
   logLevel: 'warning',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  // Node-only lazy branches inside very-nice-mermaid (guarded by inNodeRuntime()); never reached in browsers.
+  external: ['jsdom', '@resvg/resvg-js', 'commander'],
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    '__VNM_VERSION__': JSON.stringify(vnmVersion),
+  },
 });
 
 // Licences of every bundled package, found from the inputs esbuild actually used.
 const packages = new Map();
 for (const input of Object.keys(result.metafile.inputs)) {
-  const match = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input.replace(/\\/g, '/'));
-  if (!match || packages.has(match[1])) continue;
-  const dir = path.join(root, 'node_modules', match[1]);
+  const norm = input.replace(/\\/g, '/');
+  const match = /^(.*node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(norm);
+  if (!match) continue;
+  const [, relDir, name] = match;
+  if (packages.has(name)) continue;
+  const dir = path.resolve(root, relDir);
   const pkg = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));
   const file = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license', 'LICENCE', 'COPYING'].map(n => path.join(dir, n)).find(existsSync);
-  packages.set(match[1], { version: pkg.version, license: typeof pkg.license === 'string' ? pkg.license : pkg.license?.type ?? 'see package', text: file ? await readFile(file, 'utf8') : '' });
+  packages.set(name, { version: pkg.version, license: typeof pkg.license === 'string' ? pkg.license : pkg.license?.type ?? 'see package', text: file ? await readFile(file, 'utf8') : '' });
 }
 const sorted = [...packages].sort(([a], [b]) => a.localeCompare(b));
 await writeFile(path.join(out, 'LICENSES.txt'), 'Third-party software bundled in the Artifact Library shared libraries (/_artifact/libs/).\n\n' +
   sorted.map(([name, p]) => `${'='.repeat(78)}\n${name} ${p.version} — ${p.license}\n${'='.repeat(78)}\n${p.text.trim() || '(no licence file in the package; licence: ' + p.license + ')'}\n`).join('\n'));
 
-const version = async name => JSON.parse(await readFile(path.join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
 const manifest = {
   built: new Date().toISOString(),
   libs: {
-    diagram: { file: 'diagram.js', mermaid: await version('mermaid'), elk: await version('@mermaid-js/layout-elk') },
+    diagram: { file: 'diagram.js', veryNiceMermaid: vnmVersion, mermaid: packages.get('mermaid')?.version ?? 'unknown' },
     highlight: { file: 'highlight.js', shiki: await version('shiki') },
     d3: { file: 'd3.js', d3: await version('d3') },
   },

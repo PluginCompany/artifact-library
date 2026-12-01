@@ -238,7 +238,7 @@ sequenceDiagram
   Agent->>Server: artifact wait my-plan
   Server-->>Agent: answer.toolbar
 &lt;/script&gt;&lt;/div&gt;</pre>
-          <p class="muted small">Big or dense graphs: <code>data-layout="elk"</code>. The <code>&lt;script type="text/plain"&gt;</code> child keeps <code>&lt;</code> and <code>&gt;</code> safe.</p></div>
+          <p class="muted small">Architecture graphs: tag nodes with <code>:::frontend</code>, <code>:::backend</code>, <code>:::database</code>, <code>:::security</code> and add <code>data-theme="arch"</code> (or <code>data-look="sketch"</code>). Avoid hyphens in flowchart IDs; the <code>&lt;script type="text/plain"&gt;</code> child keeps <code>&lt;</code> and <code>&gt;</code> safe.</p></div>
         <div><h3 class="h3">Flow or diagram?</h3>
           <ul class="dots">
             <li><code>[data-flow]</code>: a short, linear process — a few steps in order, each with a sentence and the files it touches.</li>
@@ -300,8 +300,8 @@ sequenceDiagram
       </ul>
       <h3 class="h3 sub-h">Diagrams and shared libraries</h3>
       <ul class="dots">
-        <li><code>&lt;div data-diagram&gt;</code> with the Mermaid text in a <code>&lt;script type="text/plain"&gt;</code> child (or <code>&lt;pre class="mermaid"&gt;</code>, or <code>data-diagram-src="PLAN.arch"</code>) draws it in the kit's colours; readers zoom, open it full screen, view the source and download an SVG. <code>data-caption</code> adds a line under it, <code>data-layout="elk"</code> lays out big graphs.</li>
-        <li>Mermaid, ELK, Shiki and d3 are served once by the artifact server at <code>/_artifact/libs/</code>, not inside <code>kit/</code>, and load only on pages that use them. Opened from disk, a diagram shows its source and code keeps the built-in colouring.</li>
+        <li><code>&lt;div data-diagram&gt;</code> with the Mermaid text in a <code>&lt;script type="text/plain"&gt;</code> child (or <code>&lt;pre class="mermaid"&gt;</code>, or <code>data-diagram-src="PLAN.arch"</code>) draws it with <code>very-nice-mermaid</code> in the kit's colours; readers zoom, open it full screen, view the source and download an SVG. <code>data-caption</code> adds a line under it, <code>data-theme="arch"</code> switches to monospace + semantic edges, <code>data-look="sketch"</code> draws a hand-drawn sketch.</li>
+        <li><code>very-nice-mermaid</code> (with lazy Mermaid fallback), Shiki and d3 are served once by the artifact server at <code>/_artifact/libs/</code>, not inside <code>kit/</code>, and load only on pages that use them. Opened from disk, a diagram shows its source and code keeps the built-in colouring.</li>
         <li>For a one-off visual Mermaid and <code>Kit.chart</code> cannot draw (a force graph, a treemap): <code>const d3 = await Kit.libs.load("d3")</code>. Take colours from <code>Kit.libs.color("--accent")</code> and redraw on <code>kit:theme</code>. Not for ordinary charts or diagrams.</li>
       </ul>
       <h3 class="h3 sub-h">Decisions</h3>
