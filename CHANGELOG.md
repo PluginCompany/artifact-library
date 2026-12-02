@@ -4,6 +4,15 @@ All notable changes to Artifact Library. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-02
+
+### Fixed
+- **Subgraph container overlap in Compact Dagre flowcharts.** Updated flowchart layout spacing (`nodeSpacing: 48`, `rankSpacing: 48`, `padding: 16`, `wrappingWidth: 280`, `subGraphTitleMargin: { top: 10, bottom: 12 }`) and enabled pre-layout cluster-label wrapping in `themeCSS`, preventing long subgraph titles from inflating container widths into neighbouring clusters.
+
+### Changed
+- **Elevated Floating Pill subgraph titles.** Flowchart subgraphs now render with soft translucent rounded containers and floating title pill badges straddling the top border inside `<g class="kit-cluster-pills">` inserted directly after `<g class="edgePaths">`, so connecting arrows pass cleanly underneath pill titles while edge labels and nodes stay above. Works across both Compact Dagre and `data-layout="elk"` (preserving ancestor transforms), adapts to Clean, Arch, Porcelain and Linear in light and dark modes (leaving `data-look="sketch"` hand-drawn clusters intact), and expands the SVG `viewBox` when needed so top pills and drop shadows never clip.
+- **Stacked decision detail labels and mini-heading scannability guidance.** `.kit-q-details .kit-q-dlabel` now renders as a block heading on its own line above its text (with `gap: 12px` between detail items), and `SKILL.md` / `references/writing.md` add guidance to put mini-headings and category labels on their own line above their content.
+
 ## [0.18.0] - 2026-12-02
 
 ### Changed

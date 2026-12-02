@@ -27,10 +27,10 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
   await writeFile(path.join(dir, 'index.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Flowchart</title><link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/clean/clean.css"><script src="kit/kit.js" defer></script></head><body><main class="wrap section">
   <div id="flow" data-diagram data-width="wide"><script type="text/plain">flowchart LR
-  subgraph edge["Edge Layer"]
+  subgraph edge["Edge Layer: Public Ingress & Token Verification"]
     Web(["Web Client\\nSPA"]):::frontend --> Auth["Token Signer\\nEd25519"]:::security
   end
-  subgraph core["Core Services"]
+  subgraph core["Core Services: Gateway API & WAL Storage"]
     Auth -- "verified token" --> API["Gateway API\\nHTTP/2"]:::backend
     API --> DB[("Primary DB\\nWAL mode")]:::database
   end</script></div>
@@ -43,7 +43,10 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
   subgraph ingest["Ingest Pipeline"]
     Src["Source Feed\\nJSON"]:::external --> Val["Schema Check\\nStrict"]:::security
   end
-  Val -- "valid" --> Store[("Archive DB\\nIndexed")]:::database</script></div>
+  subgraph storage["Archive Storage"]
+    Store[("Archive DB\\nIndexed")]:::database
+  end
+  Val -- "valid" --> Store</script></div>
   <div id="sketch" data-diagram data-look="sketch"><script type="text/plain">flowchart LR
   A[Draft] --> B([Publish])</script></div>
   <div id="seq" data-diagram><script type="text/plain">sequenceDiagram
@@ -141,6 +144,26 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
           })
         : [];
 
+      const edgePaths = svg.querySelector('g.edgePaths');
+      const pillsLayer = svg.querySelector('g.kit-cluster-pills');
+      const pillsAfterEdges = Boolean(
+        edgePaths && pillsLayer && (edgePaths.compareDocumentPosition(pillsLayer) & Node.DOCUMENT_POSITION_FOLLOWING),
+      );
+      const pillBgs = Array.from(svg.querySelectorAll('g.kit-cluster-pills rect.kit-cluster-pill-bg')).map(r => ({
+        width: parseFloat(r.getAttribute('width') || '0'),
+        height: parseFloat(r.getAttribute('height') || '0'),
+      }));
+      const clusterRects = Array.from(svg.querySelectorAll('g.cluster > rect')).map(r => r.getBoundingClientRect());
+      const clusterOverlaps: Array<{ i: number; j: number }> = [];
+      for (let i = 0; i < clusterRects.length; i++) {
+        for (let j = i + 1; j < clusterRects.length; j++) {
+          const a = clusterRects[i], b = clusterRects[j];
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (overlapX > 0.5 && overlapY > 0.5) clusterOverlaps.push({ i, j });
+        }
+      }
+
       return {
         hasLiteralBackslashN: (svg.textContent || '').includes('\\n'),
         brCount: svg.querySelectorAll('br').length,
@@ -155,6 +178,10 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
         legendVisible,
         legendText: legendEl?.textContent || '',
         legendItems,
+        pillsAfterEdges,
+        pillBgs,
+        clusterRectCount: clusterRects.length,
+        clusterOverlaps,
       };
     });
 
@@ -166,6 +193,11 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
     assert.ok(light.brCount >= 4, `Expected <br> line breaks from \\n normalization, got ${light.brCount}`);
     assert.ok(light.nonEmptyFoCount > 0, 'Expected non-empty foreignObject labels in SVG');
     assert.deepEqual(light.clipped, [], `Found clipped foreignObject text in light mode: ${JSON.stringify(light.clipped)}`);
+    assert.equal(light.pillsAfterEdges, true, 'Expected <g class="kit-cluster-pills"> to be positioned after <g class="edgePaths"> in Compact Dagre');
+    assert.equal(light.pillBgs.length, 2, `Expected 2 elevated subgraph pills, got ${JSON.stringify(light.pillBgs)}`);
+    assert.ok(light.pillBgs.every(p => p.width > 20 && p.height > 14), `Expected non-zero pill geometry, got ${JSON.stringify(light.pillBgs)}`);
+    assert.equal(light.clusterRectCount, 2, `Expected 2 cluster rects, got ${light.clusterRectCount}`);
+    assert.deepEqual(light.clusterOverlaps, [], `Found sibling cluster overlaps in Compact Dagre light mode: ${JSON.stringify(light.clusterOverlaps)}`);
     assert.ok(light.emptyEdgeLabelCount > 0, 'Expected at least one unlabeled edgeLabel element');
     assert.equal(light.visibleEmptyEdgeLabels, 0, 'Unlabeled g.edgeLabel elements must be hidden (display: none)');
     assert.equal(light.legendVisible, true, 'Expected .vnm-role-legend to be visible on multi-role flowchart');
@@ -274,6 +306,9 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
     assert.equal(dark.authStroke, 'rgb(245, 158, 11)', `Expected dark Warm Amber stroke in dark mode, got ${dark.authStroke}`);
     assert.equal(dark.apiStroke, 'rgb(34, 211, 238)', `Expected Ocean Cyan stroke for :::backend in dark mode, got ${dark.apiStroke}`);
     assert.deepEqual(dark.clipped, [], `Found clipped foreignObject text in dark mode: ${JSON.stringify(dark.clipped)}`);
+    assert.equal(dark.pillsAfterEdges, true, 'Expected <g class="kit-cluster-pills"> after <g class="edgePaths"> in dark mode');
+    assert.equal(dark.pillBgs.length, 2, `Expected 2 elevated subgraph pills in dark mode, got ${JSON.stringify(dark.pillBgs)}`);
+    assert.deepEqual(dark.clusterOverlaps, [], `Found sibling cluster overlaps in dark mode: ${JSON.stringify(dark.clusterOverlaps)}`);
     assert.equal(dark.legendVisible, true, 'Expected .vnm-role-legend to remain visible in dark mode');
     assert.deepEqual(dark.legendItems.map(i => i.label), ['Frontend', 'Backend', 'Database', 'Security']);
     const darkSecSwatch = dark.legendItems.find(i => i.role === 'security')!;
@@ -304,6 +339,9 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
         const errEl = el.querySelector('.kit-block-error') as HTMLElement | null;
         const errRect = errEl?.getBoundingClientRect();
         const clipped: Array<{ text: string; scrollWidth: number; width: number; scrollHeight: number; height: number }> = [];
+        let pillsAfterEdges = false;
+        let pillBgs: Array<{ width: number; height: number }> = [];
+        const clusterOverlaps: Array<{ i: number; j: number }> = [];
         if (svg) {
           for (const fo of Array.from(svg.querySelectorAll('foreignObject'))) {
             const child = fo.firstElementChild as HTMLElement | null;
@@ -314,6 +352,24 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
               clipped.push({ text: child.textContent.trim(), scrollWidth: child.scrollWidth, width, scrollHeight: child.scrollHeight, height });
             }
           }
+          const edgePaths = svg.querySelector('g.edgePaths');
+          const pillsLayer = svg.querySelector('g.kit-cluster-pills');
+          pillsAfterEdges = Boolean(
+            edgePaths && pillsLayer && (edgePaths.compareDocumentPosition(pillsLayer) & Node.DOCUMENT_POSITION_FOLLOWING),
+          );
+          pillBgs = Array.from(svg.querySelectorAll('g.kit-cluster-pills rect.kit-cluster-pill-bg')).map(r => ({
+            width: parseFloat(r.getAttribute('width') || '0'),
+            height: parseFloat(r.getAttribute('height') || '0'),
+          }));
+          const clusterRects = Array.from(svg.querySelectorAll('g.cluster > rect')).map(r => r.getBoundingClientRect());
+          for (let i = 0; i < clusterRects.length; i++) {
+            for (let j = i + 1; j < clusterRects.length; j++) {
+              const a = clusterRects[i], b = clusterRects[j];
+              const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              if (overlapX > 0.5 && overlapY > 0.5) clusterOverlaps.push({ i, j });
+            }
+          }
         }
         return [id, {
           state: el.dataset.state,
@@ -322,6 +378,9 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
           legendLabels: Array.from(el.querySelectorAll('.vnm-role-legend .vnm-role-item')).map(n => (n.textContent || '').trim()),
           text: svg?.textContent || '',
           clipped,
+          pillsAfterEdges,
+          pillBgs,
+          clusterOverlaps,
           roughPaths: svg ? svg.querySelectorAll('.rough-node path').length : 0,
           errVisible: Boolean(errEl && errRect && errRect.width > 0 && errRect.height > 0),
           errText: errEl?.textContent || '',
@@ -334,6 +393,10 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
     assert.equal(mixed.elk.hasLegend, true, 'Expected .vnm-role-legend on multi-role ELK flowchart');
     assert.deepEqual(mixed.elk.legendLabels, ['Database', 'Security', 'External']);
     assert.deepEqual(mixed.elk.clipped, [], `ELK flowchart had clipped text: ${JSON.stringify(mixed.elk.clipped)}`);
+    assert.equal(mixed.elk.pillsAfterEdges, true, 'Expected <g class="kit-cluster-pills"> after <g class="edgePaths"> in ELK flowchart');
+    assert.equal(mixed.elk.pillBgs.length, 2, `Expected 2 elevated subgraph pills in ELK flowchart, got ${JSON.stringify(mixed.elk.pillBgs)}`);
+    assert.ok(mixed.elk.pillBgs.every(p => p.width > 20 && p.height > 14), `Expected non-zero pill geometry in ELK flowchart, got ${JSON.stringify(mixed.elk.pillBgs)}`);
+    assert.deepEqual(mixed.elk.clusterOverlaps, [], `Found sibling cluster overlaps in ELK flowchart: ${JSON.stringify(mixed.elk.clusterOverlaps)}`);
 
     assert.equal(mixed.sketch.state, 'ready');
     assert.equal(mixed.sketch.hasSvg, true);

@@ -239,14 +239,25 @@ function buildConfig(opts = {}, useElk = false) {
 
   const archDark = preset === "arch" && dark;
   const bg = archDark ? "#0b1220" : preset === "porcelain" && !dark ? "#f7f5f0" : panel;
-  const clusterBkg = archDark ? "#0d1628" : preset === "porcelain" && !dark ? "#efece4" : soft;
-  const clusterBorder = archDark ? "#1e3a5f" : strong;
+  const clusterPalette = archDark
+    ? { surface: "#0f192d", rgba: "rgba(15, 25, 45, 0.72)", opacity: "0.72", border: "#28446b", pillBg: "#132038", pillBorder: "#335886", pillText: "#e0f2fe" }
+    : preset === "porcelain" && !dark
+      ? { surface: "#efece4", rgba: "rgba(239, 236, 228, 0.72)", opacity: "0.72", border: "#d6d1c4", pillBg: "#ffffff", pillBorder: "#d6d1c4", pillText: "#1e293b" }
+      : preset === "linear"
+        ? dark
+          ? { surface: "#141417", rgba: "rgba(20, 20, 23, 0.75)", opacity: "0.75", border: "#3f3f46", pillBg: "#1c1c21", pillBorder: "#3f3f46", pillText: "#f4f4f5" }
+          : { surface: "#fafafa", rgba: "rgba(250, 250, 250, 0.75)", opacity: "0.75", border: "#d4d4d8", pillBg: "#ffffff", pillBorder: "#d4d4d8", pillText: "#18181b" }
+        : dark
+          ? { surface: "#141922", rgba: "rgba(20, 25, 34, 0.72)", opacity: "0.72", border: "#334155", pillBg: "#1b2230", pillBorder: "#3b4758", pillText: "#f1f5f9" }
+          : { surface: "#f8fafc", rgba: "rgba(248, 250, 252, 0.72)", opacity: "0.72", border: "#cbd5e1", pillBg: "#ffffff", pillBorder: "#cbd5e1", pillText: "#1e293b" };
+  const clusterBkg = clusterPalette.surface;
+  const clusterBorder = clusterPalette.border;
   const lineColor = archDark ? "#60a5fa" : muted;
   const edgeBg = archDark ? "#0f1a2e" : panel;
   const edgeBorder = archDark ? "#1e3a5f" : strong;
-  const clusterText = archDark ? "#7dd3fc" : dark ? "#cbd5e1" : "#334155";
+  const clusterText = clusterPalette.pillText;
   const r = preset === "arch" ? 5 : preset === "porcelain" ? 10 : Math.max(6, Math.min(10, Math.round(Number(opts.radius) || 8)));
-  const cr = preset === "arch" ? 6 : preset === "porcelain" ? 14 : r + 2;
+  const cr = preset === "arch" ? 10 : preset === "porcelain" ? 14 : 12;
 
   const themeVariables = {
     ...v,
@@ -267,20 +278,24 @@ function buildConfig(opts = {}, useElk = false) {
     titleColor: ink,
   };
 
-  // Passed into mermaid.initialize({ themeCSS }) BEFORE measurement so foreignObjects fit exact styling!
+  // Passed into mermaid.initialize({ themeCSS }) BEFORE measurement so foreignObjects fit exact styling
+  // and long subgraph titles wrap cleanly instead of inflating cluster bounding boxes into overlaps.
   const themeCSS = [
-    `.cluster rect { rx: ${cr}px; ry: ${cr}px; stroke-dasharray: ${preset === "porcelain" || preset === "linear" ? "none" : "4 3"}; }`,
+    `.cluster rect { rx: ${cr}px; ry: ${cr}px; fill: ${clusterPalette.rgba}; stroke: ${clusterBorder}; stroke-width: 1px; stroke-dasharray: none; }`,
     `.node rect, .node polygon { rx: ${r}px; ry: ${r}px; }`,
     `.edgeLabel .labelBkg { background: ${edgeBg} !important; border: 1px solid ${edgeBorder}; border-radius: ${preset === "linear" ? "999px" : "6px"}; padding: 1px 6px; font-size: 11.5px; color: ${clusterText}; }`,
     `.edgeLabel .labelBkg:empty { display: none; }`,
     `.edgeLabel foreignObject { overflow: visible; }`,
     `.cluster-label foreignObject { overflow: visible; }`,
-    `.cluster-label .nodeLabel { font-weight: 600; font-size: 12px; color: ${clusterText}; white-space: nowrap; }`,
+    `.cluster-label foreignObject > div { display: block !important; white-space: normal !important; max-width: 340px !important; line-height: 1.32 !important; }`,
+    `.cluster-label .nodeLabel { font-weight: 600; font-size: 11.5px; color: ${clusterText}; }`,
+    `.cluster-label p { margin: 0; }`,
   ].join("\n");
 
   return {
     preset,
     dark,
+    look,
     bg,
     edgeColor: lineColor,
     textColor: ink,
@@ -288,6 +303,7 @@ function buildConfig(opts = {}, useElk = false) {
     surfaceStroke: strong,
     fontFamily,
     blueprintGrid: archDark,
+    cluster: { ...clusterPalette, radius: cr },
     mermaidConfig: {
       startOnLoad: false,
       securityLevel: "loose",
@@ -301,10 +317,11 @@ function buildConfig(opts = {}, useElk = false) {
       flowchart: {
         htmlLabels: true,
         curve: "basis",
-        nodeSpacing: 32,
-        rankSpacing: 44,
+        nodeSpacing: 48,
+        rankSpacing: 48,
         padding: 16,
         wrappingWidth: 280,
+        subGraphTitleMargin: { top: 10, bottom: 12 },
       },
       elk: {
         mergeEdges: false,
@@ -336,15 +353,43 @@ function svgDimensions(svg) {
   return { x: 0, y: 0, width: w ? parseFloat(w[1]) : 640, height: h ? parseFloat(h[1]) : 360 };
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function mkSvg(tag, attrs = {}, styles = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  for (const [k, v] of Object.entries(styles)) el.style.setProperty(k, String(v), "important");
+  return el;
+}
+
+function parseTranslate(tr) {
+  const m = /translate\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?\s*\)/.exec(tr || "");
+  return m ? { x: parseFloat(m[1]) || 0, y: parseFloat(m[2]) || 0 } : { x: 0, y: 0 };
+}
+
+function cumulativeTranslate(el, stopEl) {
+  let x = 0, y = 0;
+  for (let p = el; p && p !== stopEl; p = p.parentElement) {
+    const tr = p.getAttribute && p.getAttribute("transform");
+    if (tr) {
+      const t = parseTranslate(tr);
+      x += t.x;
+      y += t.y;
+    }
+  }
+  return { x, y };
+}
+
 // Live DOM safety net: if any browser/OS font renders wider than Mermaid's measured foreignObject,
 // widen the foreignObject (and its enclosing node rect) symmetrically so zero characters clip.
-function fixForeignObjects(svgEl) {
+function fixForeignObjects(svgEl, skipClusterLabels = false) {
   if (!svgEl || typeof svgEl.querySelectorAll !== "function") return;
   for (const el of svgEl.querySelectorAll("g.edgeLabel")) {
     if (!(el.textContent || "").trim()) el.style.display = "none";
   }
   let adjusted = false;
   for (const fo of svgEl.querySelectorAll("foreignObject")) {
+    if (skipClusterLabels && fo.closest("g.cluster-label")) continue;
     const inner = fo.firstElementChild;
     if (!inner || !inner.textContent || !inner.textContent.trim()) continue;
     const foW = parseFloat(fo.getAttribute("width") || "0");
@@ -387,6 +432,218 @@ function fixForeignObjects(svgEl) {
         svgEl.setAttribute("viewBox", `${(bb.x - pad).toFixed(1)} ${(bb.y - pad).toFixed(1)} ${(bb.width + pad * 2).toFixed(1)} ${(bb.height + pad * 2).toFixed(1)}`);
       }
     } catch {}
+  }
+}
+
+// Elevate flowchart subgraph titles into Floating Pill badges straddling each cluster's top border.
+// Inserted into <g class="kit-cluster-pills"> right AFTER <g class="edgePaths"> so edges pass cleanly
+// underneath floating pill titles while edge labels and nodes remain above.
+function styleSubgraphPills(svgEl, cfg) {
+  if (!svgEl || typeof svgEl.querySelectorAll !== "function" || cfg.look === "handDrawn") return;
+
+  const edgePaths = svgEl.querySelector("g.edgePaths");
+  const clustersGroup = svgEl.querySelector("g.clusters");
+  const pillsHost = (edgePaths && edgePaths.parentNode) || (clustersGroup && clustersGroup.parentNode) || svgEl.querySelector("g.root") || svgEl;
+
+  const clusters = [];
+  for (const g of svgEl.querySelectorAll("g.cluster")) {
+    const rect = g.querySelector(":scope > rect");
+    if (!rect) continue;
+    const x = parseFloat(rect.getAttribute("x") || "0");
+    const y = parseFloat(rect.getAttribute("y") || "0");
+    const w = parseFloat(rect.getAttribute("width") || "0");
+    const h = parseFloat(rect.getAttribute("height") || "0");
+    if (!(w > 0 && h > 0)) continue;
+    const { x: tx, y: ty } = cumulativeTranslate(g, pillsHost);
+    clusters.push({
+      g, rect, tx, ty,
+      x, y, w, h,
+      rootX: tx + x, rootY: ty + y, rootX2: tx + x + w, rootY2: ty + y + h,
+    });
+  }
+  if (!clusters.length) return;
+
+  const palette = cfg.cluster || {
+    surface: cfg.dark ? "#141922" : "#f8fafc",
+    opacity: "0.72",
+    border: cfg.dark ? "#334155" : "#cbd5e1",
+    pillBg: cfg.dark ? "#1b2230" : "#ffffff",
+    pillBorder: cfg.dark ? "#3b4758" : "#cbd5e1",
+    pillText: cfg.dark ? "#f1f5f9" : "#1e293b",
+    radius: 12,
+  };
+  const pillShadow = cfg.dark
+    ? "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35))"
+    : "drop-shadow(0 1px 2px rgba(15, 23, 42, 0.08))";
+
+  const nodeBoxes = [];
+  for (const n of svgEl.querySelectorAll("g.node")) {
+    try {
+      const b = n.getBBox();
+      if (!(b.width > 0 && b.height > 0)) continue;
+      const { x: tx, y: ty } = cumulativeTranslate(n, pillsHost);
+      const x1 = tx + b.x, y1 = ty + b.y, x2 = x1 + b.width, y2 = y1 + b.height;
+      nodeBoxes.push({ x1, y1, x2, y2, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2 });
+    } catch {}
+  }
+
+  const pillsLayer = mkSvg("g", { class: "kit-cluster-pills" });
+  if (edgePaths && edgePaths.parentNode) {
+    edgePaths.parentNode.insertBefore(pillsLayer, edgePaths.nextSibling);
+  } else if (clustersGroup && clustersGroup.parentNode) {
+    clustersGroup.parentNode.insertBefore(pillsLayer, clustersGroup.nextSibling);
+  } else {
+    pillsHost.appendChild(pillsLayer);
+  }
+
+  const bounds = [];
+
+  for (const c of clusters) {
+    const { g, rect } = c;
+    let { x, y, w, h } = c;
+    const lblG = g.querySelector(":scope > g.cluster-label");
+    const fo = lblG?.querySelector("foreignObject");
+    const div = fo?.firstElementChild;
+    const hasTitle = Boolean(lblG && fo && div && (div.textContent || "").trim());
+
+    let pillW = 0, pillH = 0, textW = 0, textH = 0;
+
+    if (hasTitle) {
+      const maxTextW = w >= 188 ? Math.floor(w - 48) : Math.max(80, Math.floor(w - 36));
+      fo.setAttribute("width", String(maxTextW));
+      fo.setAttribute("height", "200");
+      div.style.setProperty("display", "block", "important");
+      div.style.setProperty("white-space", "normal", "important");
+      div.style.setProperty("max-width", `${maxTextW}px`, "important");
+      div.style.setProperty("width", "max-content", "important");
+      div.style.setProperty("text-align", "left", "important");
+      div.style.setProperty("line-height", "1.32", "important");
+      div.style.setProperty("margin", "0", "important");
+      div.style.setProperty("padding", "0", "important");
+      const span = div.querySelector(".nodeLabel") || div;
+      span.style.setProperty("font-weight", "600", "important");
+      span.style.setProperty("font-size", "11.5px", "important");
+      span.style.setProperty("letter-spacing", "-0.005em", "important");
+      span.style.setProperty("color", palette.pillText, "important");
+      const p = div.querySelector("p");
+      if (p) p.style.setProperty("margin", "0", "important");
+
+      textW = Math.ceil(Math.max(div.offsetWidth || 0, div.scrollWidth || 0));
+      textH = Math.ceil(Math.max(div.offsetHeight || 0, div.scrollHeight || 0));
+      const foW = textW + 2;
+      const foH = textH + 2;
+      fo.setAttribute("width", String(foW));
+      fo.setAttribute("height", String(foH));
+
+      const maxPillW = Math.max(foW + 12, w - 24);
+      pillW = Math.min(maxPillW, textW + 22);
+      pillH = textH + 10;
+
+      const insideNodes = nodeBoxes.filter(
+        (n) => n.cx >= c.rootX && n.cx <= c.rootX2 && n.cy >= c.rootY && n.cy <= c.rootY2,
+      );
+      const minNodeY = insideNodes.length ? Math.min(...insideNodes.map((n) => n.y1)) : c.rootY + 48;
+      const curClearance = minNodeY - (c.rootY + pillH / 2);
+      if (curClearance < 16) {
+        const wantShift = 16 - curClearance;
+        const aboveClusters = clusters.filter(
+          (o) => o !== c && o.rootY2 <= c.rootY + 1 && o.rootX < c.rootX2 && o.rootX2 > c.rootX,
+        );
+        const maxAboveY2 = aboveClusters.length ? Math.max(...aboveClusters.map((o) => o.rootY2)) : -Infinity;
+        const minAboveGap = Math.max(14, pillH / 2 + 6);
+        const maxShift = Number.isFinite(maxAboveY2) ? Math.max(0, (c.rootY - maxAboveY2) - minAboveGap) : wantShift;
+        const shift = Math.min(wantShift, maxShift);
+        if (shift > 0) {
+          y -= shift;
+          h += shift;
+          c.rootY -= shift;
+        }
+      }
+    }
+
+    rect.setAttribute("x", x.toFixed(2));
+    rect.setAttribute("y", y.toFixed(2));
+    rect.setAttribute("width", w.toFixed(2));
+    rect.setAttribute("height", h.toFixed(2));
+    rect.setAttribute("rx", String(palette.radius));
+    rect.setAttribute("ry", String(palette.radius));
+    rect.style.setProperty("fill", palette.surface, "important");
+    rect.style.setProperty("fill-opacity", palette.opacity, "important");
+    rect.style.setProperty("stroke", palette.border, "important");
+    rect.style.setProperty("stroke-width", "1px", "important");
+    rect.style.setProperty("stroke-dasharray", "none", "important");
+    rect.style.setProperty("filter", "none", "important");
+
+    bounds.push({ x1: c.rootX, y1: c.rootY, x2: c.rootX2, y2: c.rootY + h });
+
+    if (hasTitle) {
+      const pillX = x + 14;
+      const pillY = y - pillH / 2;
+      const pillR = Math.min(pillH / 2, 13);
+
+      const wrapperAttrs = c.tx || c.ty
+        ? { class: "kit-cluster-pill", transform: `translate(${c.tx.toFixed(2)}, ${c.ty.toFixed(2)})` }
+        : { class: "kit-cluster-pill" };
+      const wrapper = mkSvg("g", wrapperAttrs);
+      const pillBg = mkSvg(
+        "rect",
+        {
+          x: pillX.toFixed(2),
+          y: pillY.toFixed(2),
+          width: pillW.toFixed(2),
+          height: pillH.toFixed(2),
+          rx: pillR.toFixed(2),
+          ry: pillR.toFixed(2),
+          class: "kit-cluster-pill-bg",
+        },
+        {
+          fill: palette.pillBg,
+          "fill-opacity": "1",
+          stroke: palette.pillBorder,
+          "stroke-width": "1px",
+          "stroke-dasharray": "none",
+          filter: pillShadow,
+        },
+      );
+      lblG.setAttribute(
+        "transform",
+        `translate(${(pillX + (pillW - textW) / 2).toFixed(2)}, ${(pillY + (pillH - textH) / 2).toFixed(2)})`,
+      );
+      wrapper.appendChild(pillBg);
+      wrapper.appendChild(lblG);
+      pillsLayer.appendChild(wrapper);
+
+      bounds.push({
+        x1: c.tx + pillX,
+        y1: c.ty + pillY,
+        x2: c.tx + pillX + pillW,
+        y2: c.ty + pillY + pillH,
+      });
+    }
+  }
+
+  if (!pillsLayer.childNodes.length) {
+    pillsLayer.remove();
+  }
+
+  const vbAttr = svgEl.getAttribute("viewBox");
+  if (vbAttr && bounds.length) {
+    const parts = vbAttr.trim().split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts.every(Number.isFinite)) {
+      const hostOff = cumulativeTranslate(pillsHost, svgEl);
+      let [vx, vy, vw, vh] = parts;
+      let vx2 = vx + vw, vy2 = vy + vh;
+      const origVx = vx, origVy = vy, origVx2 = vx2, origVy2 = vy2;
+      for (const b of bounds) {
+        vx = Math.min(vx, hostOff.x + b.x1 - 8);
+        vy = Math.min(vy, hostOff.y + b.y1 - 8);
+        vx2 = Math.max(vx2, hostOff.x + b.x2 + 8);
+        vy2 = Math.max(vy2, hostOff.y + b.y2 + 8);
+      }
+      if (vx !== origVx || vy !== origVy || vx2 !== origVx2 || vy2 !== origVy2) {
+        svgEl.setAttribute("viewBox", `${vx.toFixed(1)} ${vy.toFixed(1)} ${(vx2 - vx).toFixed(1)} ${(vy2 - vy).toFixed(1)}`);
+      }
+    }
   }
 }
 
@@ -461,7 +718,9 @@ function mountCanvas(root, svgText, cfg, opts = {}, legendRoles = []) {
   if (innerSvg) {
     innerSvg.style.maxWidth = "none";
     innerSvg.style.display = "block";
-    fixForeignObjects(innerSvg);
+    const willStylePills = cfg.look !== "handDrawn" && Boolean(innerSvg.querySelector("g.cluster > rect"));
+    fixForeignObjects(innerSvg, willStylePills);
+    if (willStylePills) styleSubgraphPills(innerSvg, cfg);
   }
   const size = svgDimensions(innerSvg ? innerSvg.outerHTML : svgText);
   const contentW = Math.max(1, size.width);

@@ -76,6 +76,7 @@ Write so a capable person outside your head understands it on first read.
 - Define a technical term once, the first time it appears, or avoid it.
 - Prefer concrete numbers to adjectives: "about 4 working days", not "moderate effort".
 - Say what changes **and** what stays the same: readers worry most about what breaks.
+- **Put mini-headings and category labels on their own line above their content.** Never run body text inline on the same line after a bold lead-in like `**Identity:** firstname, lastname…` or `**Why it matters:** long paragraph…`. Use a block heading or `<br>` (`<strong>Identity</strong><br>…`, `<dt>/<dd>`, or `details: [{ label, text }]`, which the kit stacks automatically) across tables, bullet lists, cards, callouts and decision sections.
 
 **Before (shorthand):**
 > Reacquire the artifact lock and check existence, latestVersion, digest and revision before writing. Never mix old/new versions. Discard stale jobs and requeue.

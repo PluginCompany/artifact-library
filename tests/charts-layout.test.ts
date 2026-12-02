@@ -130,11 +130,22 @@ test('Apache ECharts, built-in SVG charts, rich Kit.questions/Kit.risks and wide
       const whyStrong = q.querySelector('.kit-q-why strong') as HTMLElement | null;
       const evTag = q.querySelector('.kit-q-evidence .tag') as HTMLElement | null;
       const updateP = q.querySelector('.kit-q-update p') as HTMLElement | null;
+      const dlabels = Array.from(q.querySelectorAll('.kit-q-details .kit-q-dlabel')) as HTMLElement[];
+      const firstDlabel = dlabels[0];
+      const firstTextNode = firstDlabel?.nextSibling;
+      let dlabelStackedAboveText = false;
+      if (firstDlabel && firstTextNode) {
+        const range = document.createRange();
+        range.selectNodeContents(firstTextNode);
+        dlabelStackedAboveText = range.getBoundingClientRect().top >= firstDlabel.getBoundingClientRect().bottom - 1;
+      }
       return {
         ecCanvasW: canvas?.getBoundingClientRect().width || 0,
         ecCanvasH: canvas?.getBoundingClientRect().height || 0,
         hasSvgChart: Boolean(svg && svg.getBoundingClientRect().width > 100),
-        detailLabels: Array.from(q.querySelectorAll('.kit-q-details .kit-q-dlabel')).map(el => el.textContent?.replace(/:$/, '').trim()),
+        detailLabels: dlabels.map(el => el.textContent?.replace(/:$/, '').trim()),
+        detailLabelsAllBlock: dlabels.length > 0 && dlabels.every(el => getComputedStyle(el).display === 'block'),
+        dlabelStackedAboveText,
         detailBullets: q.querySelectorAll('.kit-q-details ul li').length,
         hasWhy: Boolean(q.querySelector('.kit-q-why')?.textContent?.includes('Shared Redis')),
         whyStrongText: whyStrong?.textContent || '',
@@ -161,6 +172,8 @@ test('Apache ECharts, built-in SVG charts, rich Kit.questions/Kit.risks and wide
     assert.ok(initial.ecCanvasW > 200 && initial.ecCanvasH >= 240, `ECharts canvas too small: ${initial.ecCanvasW}x${initial.ecCanvasH}`);
     assert.equal(initial.hasSvgChart, true, 'Built-in SVG chart did not render alongside ECharts');
     assert.deepEqual(initial.detailLabels, ['What happened', 'Why it happened', 'Why it’s a problem', 'What you’re deciding']);
+    assert.equal(initial.detailLabelsAllBlock, true, '.kit-q-details .kit-q-dlabel should render as display: block');
+    assert.equal(initial.dlabelStackedAboveText, true, '.kit-q-details .kit-q-dlabel should occupy its own line above its text');
     assert.equal(initial.detailBullets, 2);
     assert.equal(initial.hasWhy, true, 'Verdict (why) should render even when options define then');
     assert.equal(initial.whyStrongText, 'keep td-* streams', 'Bold wrapping inline code with * should render cleanly');
