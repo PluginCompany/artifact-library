@@ -140,7 +140,12 @@ li+li{margin-top:.25em}
 /* 3. Layout ---------------------------------------------------------------- */
 .wrap{max-width:1240px;margin:0 auto;padding-inline:clamp(16px,4vw,44px)}
 .wrap.narrow{max-width:920px}
-.wrap.wide{max-width:1480px}
+.wrap.wide,.wrap[data-width="wide"]{max-width:1520px}
+.wrap.full,.wrap[data-width="full"]{max-width:none;padding-inline:clamp(16px,2.5vw,36px)}
+@media (min-width:900px){
+  .wrap>:is([data-width="wide"],.wide){width:min(1520px,calc(100vw - clamp(32px,5vw,72px)));max-width:none;margin-inline:calc(50% - min(760px,calc(50vw - clamp(16px,2.5vw,36px))))}
+  .wrap>:is([data-width="full"],.full){width:calc(100vw - clamp(32px,5vw,72px));max-width:none;margin-inline:calc(50% - calc(50vw - clamp(16px,2.5vw,36px)))}
+}
 .section{padding-block:clamp(28px,4vw,48px)}
 .section-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px 24px;margin-bottom:20px}
 .section-head p{color:var(--muted);max-width:62ch;margin-top:6px}
@@ -196,6 +201,8 @@ li+li{margin-top:.25em}
 /* Main column: content is a centred column of at most --main-max (set it per page,
    e.g. .main{--main-max:1080px}); the side nav stays at the left edge. */
 .main{--main-max:1240px;min-width:0;padding:28px max(clamp(16px,3vw,48px),calc((100% - var(--main-max)) / 2)) 96px;overflow-x:clip}
+.main.wide,.main[data-width="wide"]{--main-max:1520px}
+.main.full,.main[data-width="full"]{--main-max:100%}
 .icon-btn.side-toggle{display:none}
 @media (max-width:1000px){
   .shell{grid-template-columns:minmax(0,1fr)}
@@ -351,6 +358,11 @@ table.table>:last-child>tr:last-child>:last-child{border-bottom-right-radius:cal
 /* Room between a heading and the table under it (bare, in .table-wrap or in a page's own wrapper) */
 :where(h2,h3,h4,h5,h6)+:is(.table-wrap,table.table,div:has(>table.table)){margin-top:12px}
 .table th,.table td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.table td ul,.table td ol{margin:0;padding-left:1.15em;display:grid;gap:4px}
+.table td li{margin:0}
+.table td p+p,.table td p+ul,.table td ul+p,.table td p+ol,.table td ol+p{margin-top:6px}
+.table td a{overflow-wrap:anywhere}
+.table td.nowrap,.table th.nowrap{white-space:nowrap}
 .table thead th{font:500 calc(11px*var(--label-scale)) var(--label);letter-spacing:calc(.07em*var(--label-k));text-transform:var(--label-case);color:var(--muted);background:var(--soft);white-space:nowrap;position:sticky;top:0}
 .table tbody tr:last-child td{border-bottom:0}
 .table tbody tr:hover{background:color-mix(in srgb,var(--soft) 70%,transparent)}
@@ -493,7 +505,7 @@ figure{margin:0}
 .steps .files{margin-top:8px}
 
 /* Comparison table (table.compare) */
-.table.compare tbody th,.table.compare tbody td:first-child{font-weight:600;color:var(--ink);white-space:nowrap}
+.table.compare tbody th,.table.compare tbody td:first-child{font-weight:600;color:var(--ink);min-width:140px}
 .table.compare tr.rec>*{background:color-mix(in srgb,var(--accent-soft) 70%,var(--panel))}
 .table.compare tr.rec>:first-child{box-shadow:inset calc(3px*var(--strip)) 0 0 var(--accent)}
 .table.compare .tag.rec{margin-left:6px;vertical-align:1px}
@@ -844,6 +856,8 @@ pre.kit-numbered .kit-ln::before{content:attr(data-n);display:inline-block;width
 
 /* 5. Charts ---------------------------------------------------------------- */
 .chart{position:relative}
+.kit-ec-box{position:relative;height:var(--ec-h,320px);width:100%}
+@media (max-width:640px){.kit-ec-box{max-height:min(55vh,340px)}}
 .chart svg{display:block;width:100%;height:auto;overflow:visible}
 .chart .gridline{stroke:var(--grid);stroke-width:1}
 .chart .baseline{stroke:var(--axis);stroke-width:1}
@@ -943,7 +957,19 @@ pre.kit-numbered .kit-ln::before{content:attr(data-n);display:inline-block;width
 .kit-q-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 18px;align-items:start}
 .kit-q-num{font:var(--w-heavy) clamp(34px,3.6vw,50px)/.85 var(--display);color:var(--thread)}
 .kit-q-head h2,.kit-q-head h3{font-size:clamp(19px,1.9vw,24px);line-height:1.22}
-.kit-q-context{color:var(--muted);margin:8px 0 10px;max-width:72ch}
+.kit-q-context{color:var(--muted);margin:8px 0 10px;max-width:82ch;font-size:14.5px;line-height:1.58}
+.kit-q-context p+p{margin-top:8px}
+.kit-q-context ul,.kit-q-context ol{margin:6px 0 0;padding-left:1.25em;display:grid;gap:5px}
+.kit-q-context li{margin:0}
+.kit-q-context strong{color:var(--ink);font-weight:650}
+.kit-q-details{list-style:none;margin:10px 0 12px;padding:12px 14px;display:grid;gap:8px;max-width:84ch;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:14px;line-height:1.52;color:var(--ink)}
+.kit-q-details>li{margin:0}
+.kit-q-details .kit-q-dlabel{font-weight:650;color:var(--ink);margin-right:6px}
+.kit-q-details ul{margin:4px 0 0;padding-left:1.25em;display:grid;gap:3px;color:var(--muted)}
+.kit-q-evidence{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.kit-q-evidence .tag{white-space:normal;max-width:100%;overflow-wrap:anywhere;text-align:left;line-height:1.4;padding-block:3px}
+.kit-q-why{margin-top:14px;padding:10px 14px;border-left:max(1px,calc(3px*var(--strip))) solid var(--accent);border-radius:0 10px 10px 0;background:color-mix(in srgb,var(--accent-soft) 55%,var(--panel));font-size:14px;line-height:1.5;color:var(--ink)}
+.kit-q-why b{display:block;margin-bottom:2px;font:500 calc(11px*var(--label-scale)) var(--label);letter-spacing:calc(.08em*var(--label-k));text-transform:var(--label-case);color:var(--accent)}
 .kit-q-updates{display:grid;gap:8px;margin-top:10px;max-width:80ch}
 .kit-q-updates:empty{display:none}
 .kit-q-update{padding:10px 14px;border:1px solid var(--line);border-left:max(1px,calc(3px*var(--strip))) solid var(--accent);border-radius:10px;background:var(--soft);font-size:14.5px;line-height:1.55}

@@ -4,6 +4,18 @@ All notable changes to Artifact Library. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-02
+
+### Added
+- **Interactive Apache ECharts (`/_artifact/libs/chart.js`).** Bundled Apache ECharts (`6.1.0`, Apache-2.0) as an optional shared library alongside the existing zero-dependency SVG `Kit.chart.line|column|bar|donut|spark`. Use `Kit.chart.echarts(el, option)` or declarative `<div data-chart='{"xAxis":…,"series":…}'>`, `data-chart-src`, or a `<script type="application/json">` child inside `.chart-card` to render interactive combo, scatter, radar, heatmap, treemap, sankey, funnel, gauge, candlestick and `dataZoom` charts. Automatically themed to Clean, Porcelain and Bold in light and dark modes, resized responsively with `ResizeObserver`, and paired with a `.as-table` toggle and offline table fallback.
+- **Wide and full-width section/block containers.** Added `.wrap.wide` / `.wrap[data-width="wide"]` (`1520px`), `.wrap.full` / `.wrap[data-width="full"]`, and desktop block breakouts (`data-width="wide"` / `data-width="full"` on `.table-wrap`, `[data-diagram]` or `.chart-card` inside a standard `.wrap`) so wide comparison tables and large Mermaid diagrams use available desktop width without triggering horizontal table scrollbars while staying inside the viewport on phones.
+- **`table-scrolls-desktop` lint check.** `artifact lint` now warns when a `.table-wrap` scrolls horizontally at desktop width (≥ 1200 px), prompting authors to widen the container.
+- **Rich table cells and structured self-contained decisions.** Added compact `ul`/`ol`/`li` and `.nowrap` styling inside `.table td`, plus array, bullet-list and newline formatting in `Kit.risks`. Upgraded `Kit.questions` with structured `details: [{label, text | items}]` briefs, markdown-formatted `context` (paragraphs, `- ` bullets, `**bold**`, `` `code` ``), wrapping string/array `evidence` tags, and always-rendered `why` verdict callouts even when options also specify `then`. Integrated self-contained decision authoring guidance into `SKILL.md`, `references/writing.md`, `references/building-artifacts.md`, `agent-guide` and `kit.html`.
+
+### Fixed
+- Removed `white-space: nowrap` from `.table.compare tbody td:first-child`, which previously caused long option names in comparison tables to stretch past 500 px and crush trailing columns into a horizontal scrollbar.
+- Excluded `.kit-q` decision cards from `artifact lint`'s `paragraph-run` check, and made lint and previews wait for `.kit-echarts` blocks before measuring and screenshotting.
+
 ## [0.16.1] - 2026-12-02
 
 ### Changed

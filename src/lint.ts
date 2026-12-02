@@ -122,7 +122,7 @@ const contentChecks = () => {
   const blocks = Array.from(document.querySelectorAll('p, h1, h2, h3, h4, ul, ol, table, figure, pre, svg, img, .chart-card, .callout, details, .card, .panel')).filter(shown).filter(b => !b.closest('nav, .side, .topbar') && !drawn(b));
   let run = 0, start: Element | undefined, longestRun = 0, longestStart: Element | undefined;
   for (const block of blocks) {
-    if (block.matches('p') && !block.closest('li, td, .callout, .card, .panel')) { if (!run) start = block; run++; if (run > longestRun) { longestRun = run; longestStart = start; } }
+    if (block.matches('p') && !block.closest('li, td, .callout, .card, .panel, .kit-q')) { if (!run) start = block; run++; if (run > longestRun) { longestRun = run; longestStart = start; } }
     else if (!block.closest('p')) run = 0;
   }
   if (longestRun > 6 && longestStart) findings.push({ severity: 'warning', check: 'paragraph-run', message: `${longestRun} paragraphs in a row with no heading, list or visual: break them up.`, where: snippet(longestStart), count: longestRun });
@@ -153,6 +153,18 @@ const overflowCheck = () => {
   const culprit = Array.from(document.body.querySelectorAll('*')).find(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > width + 1 && getComputedStyle(el).position !== 'fixed' && !clipped(el); });
   const where = culprit ? culprit.tagName.toLowerCase() + (culprit.id ? '#' + culprit.id : '') + (typeof culprit.className === 'string' && culprit.className.trim() ? '.' + culprit.className.trim().split(/\s+/)[0] : '') : undefined;
   return { scrollWidth: document.documentElement.scrollWidth, where };
+};
+
+/** Checks on desktop widths whether any .table-wrap still needs a horizontal scrollbar. */
+const tableScrollCheck = () => {
+  const wraps = Array.from(document.querySelectorAll('.table-wrap')).filter(el => {
+    const s = getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden' && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 4;
+  });
+  if (!wraps.length) return null;
+  const first = wraps[0];
+  const heading = first.closest('section[id]')?.id;
+  return { count: wraps.length, scrollWidth: first.scrollWidth, clientWidth: first.clientWidth, where: heading ? `#${heading} .table-wrap` : '.table-wrap' };
 };
 
 /** Evaluate a function in the page from its source. Builds that keep function names (tsx, esbuild) wrap
@@ -237,6 +249,10 @@ export class Linter {
         await settle(page);
         const overflow = await inPage(page, overflowCheck);
         if (overflow) findings.push({ severity: 'error', check: 'horizontal-overflow', width, message: `At ${width} px the page scrolls sideways (${overflow.scrollWidth} px wide). Wrap or stack the element, or give it its own overflow-x:auto container.`, where: overflow.where });
+        if (width >= 1200) {
+          const tbl = await inPage(page, tableScrollCheck);
+          if (tbl) findings.push({ severity: 'warning', check: 'table-scrolls-desktop', width, message: `${tbl.count === 1 ? 'A table scrolls' : `${tbl.count} tables scroll`} sideways at ${width} px (${tbl.scrollWidth} px inside ${tbl.clientWidth} px): widen its section or block with .wrap.wide / .wrap.full (or data-width="wide"|"full"), put multi-point cells in <ul><li> lists, or trim columns.`, where: tbl.where, count: tbl.count });
+        }
         if (!stats) { const result = await inPage(page, contentChecks); stats = result.stats; findings.push(...result.findings); }
         if (screenshots) shots.push(await screenshot(page, width, 'light'));
         if (screenshots && width === ordered[ordered.length - 1]) {
@@ -292,7 +308,7 @@ async function settle(page: Page) {
 
 async function waitForDiagrams(page: Page, timeout: number) {
   await page.waitForFunction(
-    () => document.querySelectorAll('.kit-diagram:not([data-state]), .kit-diagram[data-drawing]').length === 0,
+    () => document.querySelectorAll('.kit-diagram:not([data-state]), .kit-diagram[data-drawing], .kit-echarts:not([data-state]), .kit-echarts[data-drawing]').length === 0,
     undefined,
     { timeout },
   ).catch(() => {});

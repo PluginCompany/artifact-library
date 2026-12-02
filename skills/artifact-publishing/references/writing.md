@@ -97,8 +97,9 @@ When a chapter explains something with a shape, draw the shape. Use these kit bl
 |---|---|---|
 | A process, pipeline or data flow | Flow diagram | `<div data-flow='{"steps":[…]}'></div>` |
 | Branches, loops, who-talks-to-whom, states, data models, architecture, schedules | Mermaid diagram | `<div data-diagram>` with a `<script type="text/plain">` child |
-| Options compared on the same criteria | Comparison table with the recommended row marked | `<table class="table compare">…<tr class="rec">` |
-| Numbers that matter | Stat tiles, or a chart with a table view | `.stats > .stat`, `Kit.chart.*` in a `.chart-card` |
+| Options compared on the same criteria | Comparison table with the recommended row marked | `<div class="table-wrap" data-width="wide"><table class="table compare">…<tr class="rec">` |
+| Numbers that matter | Stat tiles, built-in SVG charts, or interactive Apache ECharts with a table view | `.stats > .stat`, `Kit.chart.*`, or `<div data-chart='…'>` in a `.chart-card` |
+| Wide tables or large diagrams | Wider section or block breakout (zero desktop table scrollbar) | `.wrap.wide` / `.wrap.full` or `data-width="wide"` / `"full"` on `.table-wrap` or `[data-diagram]` |
 | Risks | Risk table with likelihood | `<div data-risks='[…]'></div>` |
 | Old vs new screen or output | Before/after | `<div class="ba"><figure class="before">…<figure class="after">` |
 | What changes and what stays | Two lists side by side | `<div class="delta"><div class="changes">…<div class="stays">` |
@@ -126,14 +127,18 @@ A chapter longer than about 300 words without any table, diagram, figure or list
 
 Several lanes: `{"rows": [{"label": "Publishing", "steps": [...]}, {"label": "Searching", "steps": [...]}]}`; vertical: `"direction": "down"`. From script: `Kit.flow(el, spec)`.
 
-**Comparison** — same criteria per row, the recommendation marked:
+**Comparison & wide containers** — same criteria per row, the recommendation marked. Whenever a table has 4+ columns or prose cells, or a Mermaid diagram is wide, break it out of the default `1240px` column so desktop readers never hit a horizontal scrollbar (`artifact lint` warns `table-scrolls-desktop`):
+
+- Widen a whole section: `<section class="wrap wide section">` (`1520px`) or `<section class="wrap full section">` (full viewport width with comfortable side margins).
+- Or break out a single block inside a normal `.wrap`: add `data-width="wide"` or `data-width="full"` on `.table-wrap`, `[data-diagram]` or `.chart-card` (stays inside the viewport on phones).
+- **Use bullet lists (`<ul><li>`) and line breaks (`<br>`) inside table cells** whenever a cell lists multiple pros/cons, credentials, endpoints or trade-offs — `kit.css` styles lists inside `.table td` with compact spacing. Put `.nowrap` on short codes/metrics (`<td class="nowrap">`). Note: if you build table rows in `app.js`, never pass a multi-item string directly into `esc()` if you want bullets — store an array in `data.js` and map it to `<ul><li>${esc(item)}</li></ul>` (or use `Kit.risks`, which turns arrays, `- ` bullet lines and `\n` into clean HTML automatically).
 
 ```html
-<div class="table-wrap"><table class="table compare">
-  <thead><tr><th>Option</th><th>Query time</th><th>New moving parts</th><th>Effort</th></tr></thead>
+<div class="table-wrap" data-width="wide"><table class="table compare">
+  <thead><tr><th>Option</th><th>Query time</th><th>New moving parts</th><th>Trade-offs</th></tr></thead>
   <tbody>
-    <tr class="rec"><td>In-memory search <span class="tag accent">Recommended</span></td><td>21–38 ms</td><td>None</td><td>S</td></tr>
-    <tr><td>SQLite FTS5</td><td>up to 53 ms</td><td>A database file</td><td>M</td></tr>
+    <tr class="rec"><td>In-memory search</td><td class="nowrap">21–38 ms</td><td>None</td><td><ul><li>Zero backup or migration work</li><li>Rebuilt cleanly on start-up</li></ul></td></tr>
+    <tr><td>SQLite FTS5</td><td class="nowrap">up to 53 ms</td><td>A database file</td><td><ul><li>Scales to multi-GB libraries</li><li>Adds schema migrations</li></ul></td></tr>
   </tbody></table></div>
 ```
 
@@ -141,12 +146,12 @@ Several lanes: `{"rows": [{"label": "Publishing", "steps": [...]}, {"label": "Se
 
 ```html
 <div data-risks='[
-  {"risk": "Memory grows with large libraries", "likelihood": "medium", "impact": "Slower start", "plan": "Cap 1 MB of text per version; switch to FTS5 if a server outgrows it."},
+  {"risk": "Memory grows with large libraries", "likelihood": "medium", "impact": "Slower start", "plan": ["Cap 1 MB of text per version", "Switch to FTS5 if a server outgrows it"]},
   {"risk": "Snippets used to inject markup", "likelihood": "low", "plan": "Snippets are plain text with match offsets; a browser test proves it."}
 ]'></div>
 ```
 
-`likelihood` is `low`, `medium` or `high` and is shown as a word plus colour. From script: `Kit.risks(el, rows)`.
+`likelihood` is `low`, `medium` or `high` and is shown as a word plus colour. `risk`, `impact` and `plan` accept strings (newlines, `- ` bullets, `**bold**`, `` `code` ``) or arrays of bullet items. From script: `Kit.risks(el, rows)`.
 
 **Before/after and changes:**
 
@@ -230,7 +235,28 @@ A `git diff` works too (`data-patch`, with `range: [from, to]` to keep only some
 </ol>
 ```
 
-Charts follow the dataviz rules in `building-artifacts.md`: one y-axis, a one-line takeaway as subtitle, a table view.
+**Charts (built-in SVG + Apache ECharts):** wrap every chart in a `.chart-card` with a title, a one-line takeaway subtitle and a `<button class="as-table">Table</button>` toggle. Two engines are available — choose the one that fits:
+
+- **Built-in SVG (`Kit.chart.line|column|bar|donut|spark`)** — zero dependencies, works offline from disk, ideal for quick single-axis lines, columns, ranked bars, donuts and stat-tile sparklines.
+- **Apache ECharts (`<div data-chart>` / `data-chart-src` / `Kit.chart.echarts(el, option)`)** — served once from `/_artifact/libs/chart.js`, auto-themed to kit light/dark tokens and resized responsively. Use it whenever richer interactivity or chart types help: interactive tooltips and legend toggles, `dataZoom` scrubbing/zooming, combo bar+line, scatter, radar, heatmap, treemap, sankey, funnel, gauge or candlestick. Opened from disk without the server, it falls back to the data table automatically.
+
+```html
+<div class="chart-card">
+  <header><div><h3>Throughput &amp; latency</h3><p>Peak load hits Thursday while p95 stays under 55 ms</p></div><button class="as-table" type="button">Table</button></header>
+  <div data-chart data-height="300">
+    <script type="application/json">
+      {
+        "xAxis": {"type": "category", "data": ["Mon", "Tue", "Wed", "Thu", "Fri"]},
+        "yAxis": [{"type": "value", "name": "req/min"}, {"type": "value", "name": "ms"}],
+        "series": [
+          {"name": "Requests", "type": "bar", "data": [420, 510, 540, 610, 580]},
+          {"name": "p95 latency", "type": "line", "yAxisIndex": 1, "smooth": true, "data": [42, 46, 44, 51, 48]}
+        ]
+      }
+    </script>
+  </div>
+</div>
+```
 
 ## 6. Evidence over estimates
 
@@ -241,12 +267,19 @@ Charts follow the dataviz rules in `building-artifacts.md`: one y-axis, a one-li
 
 ## 7. Decisions on the page
 
-When you need the reader to decide:
+Every decision must be **self-contained** so the reader gets the full picture immediately without scrolling back or decoding bare IDs:
 
-- One question per decision, phrased as a question.
-- Two to four options, each with a one-line summary, pros and cons, effort, and what you would do if it is chosen.
-- A recommended default and why.
-- An overall verdict when approval is needed (Approve / Approve with changes / Not yet, with a note).
+- **Never cite bare codes** like `F6` or `Q2–Q4` without explaining what they are inline.
+- **One question per decision**, phrased as a concrete question.
+- **Structured context above the choices** using `details` (short labelled bullets/rows) or markdown `context` (supports blank lines, `- ` bullet lists, `**bold**` and `` `code` ``):
+  - **What happened** (or **Current state**)
+  - **Why it happened** (root cause / background)
+  - **Why it's a problem** (concrete impact or risk)
+  - **What you're deciding** (concrete effect of the choice)
+- **Evidence** (`evidence`: string or array of strings such as `file:line` and measurements; wraps cleanly on all viewports).
+- **Two to four options**, each with a one-line `summary`, `pros` and `cons`, `effort`, and `then` (what happens next if chosen).
+- **A recommended default (`recommended`) and verdict (`why`)** — `why` renders as a callout even when options also define `then`.
+- **Overall verdict** when approval is needed (Approve / Approve with changes / Not yet, with a note).
 - Tell the reader that answers are saved and reach you: "Your answers are saved on this page; tell me when you're done."
 
 Use the kit's questions block (needs `kit/kit-data.js`): for a page of decisions start from `ref-decision-questionnaire`; for a few decisions inside a plan, review or report, put the block in that chapter. Never copy a questionnaire renderer into the page.
@@ -254,17 +287,25 @@ Use the kit's questions block (needs `kit/kit-data.js`): for a page of decisions
 ```html
 <section id="decisions"><h2>Decisions</h2>
   <div data-questions='{"questions": [{"id": "engine", "title": "Which search engine should we start with?",
-    "context": "Both handle today's library; they differ in what they add.", "recommended": "memory",
+    "details": [
+      {"label": "Current state", "text": "Search matches only slugs, titles and descriptions."},
+      {"label": "Why it happens", "text": "Artifact HTML is stored on disk without a text index."},
+      {"label": "Why it’s a problem", "items": ["Queries for terms inside pages return zero results.", "Readers resort to opening artifacts one by one."]},
+      {"label": "What you’re deciding", "text": "Whether to start with an in-memory index rebuilt at boot or add a SQLite FTS5 database file now."}
+    ],
+    "evidence": ["src/catalog.ts:42", "21–38 ms over 60 MB corpus"],
+    "recommended": "memory",
+    "why": "In-memory search covers 100% of current library size in under 40 ms with zero new operational moving parts.",
     "options": [
       {"id": "memory", "label": "In-memory index", "summary": "Text kept in memory, rebuilt at start.",
-       "pros": ["No new dependency"], "cons": ["Grows with the library"], "effort": "S", "then": "Build it this week."},
+       "pros": ["No new dependency or backup file"], "cons": ["Memory grows with library size"], "effort": "S", "then": "Build it this week."},
       {"id": "fts", "label": "SQLite FTS5", "summary": "A full-text index in a database file.",
-       "pros": ["Scales further"], "cons": ["A database file to back up"], "effort": "M", "then": "Add the file and a migration."}
+       "pros": ["Scales to multi-GB libraries"], "cons": ["Adds a database file and migrations"], "effort": "M", "then": "Add the file and a migration."}
     ]}]}'></div>
 </section>
 ```
 
-Long questions go in `data.js` (`data-questions-src="PLAN.questions"`). Options can carry a picture (`image`, `code` with `lang`, `html`); `heading: 2` when the questions are the page's chapters; `summary: false` and `finish: false` inside a longer page; `labels` renames the words (a code review uses Built / Agreed / Overruled). Answers save as `answer.<id>` (`choice`, `choiceLabel`, `followsRecommendation`, `note`), "I'm done" as `state.submitted`. Read them with `artifact feedback <slug>`, and answer a reader's note on the question it belongs to (`artifact data append <slug> comments.q-<id>`, or `updates` in the spec when you republish).
+Long questions go in `data.js` (`data-questions-src="PLAN.questions"`). You can also pass rich `context` (paragraphs, `- ` bullets, `**bold**`, `` `code` ``, or an array of strings) or `contextHtml` when custom markup is needed. Options can carry a picture (`image`, `code` with `lang`, `html`); `heading: 2` when the questions are the page's chapters; `summary: false` and `finish: false` inside a longer page; `labels` renames the words (a code review uses Built / Agreed / Overruled). Answers save as `answer.<id>` (`choice`, `choiceLabel`, `followsRecommendation`, `note`), "I'm done" as `state.submitted`. Read them with `artifact feedback <slug>`, and answer a reader's note on the question it belongs to (`artifact data append <slug> comments.q-<id>`, or `updates` in the spec when you republish).
 
 **Steps for the reader.** When the reader has to do things (order a server, add a key, approve in another tool) or you run a procedure together, list them in the kit's steps block instead of a paragraph: one step per action, a title that is the action, why it matters, who does it (`owner`: *You*, *Agent*, a name), by when (`due`) and a `link` to where to do it; runbook steps add `commands`, the output to `expect` and what to do if it `fail`s. A page of steps starts from `ref-runbook`; a few to-dos go in a chapter of the plan or report. Never copy a checklist renderer into the page.
 

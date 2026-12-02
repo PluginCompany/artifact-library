@@ -288,6 +288,49 @@
      Returns { acceptAll(), finish(), answers(), el } and fires kit:answers ({answered, total, answers, submitted}) on el. */
   const pad2 = (n) => String(n).padStart(2, "0");
   const qx = (s) => esc(s == null ? "" : s);
+  const qInline = (s) => qx(s).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  function qDetailsHtml(items) {
+    const entries = Array.isArray(items)
+      ? items
+      : items && typeof items === "object"
+        ? Object.entries(items).map(([label, val]) => (Array.isArray(val) ? { label, items: val } : { label, text: val }))
+        : [];
+    const rows = entries.filter(Boolean).map((item) => {
+      if (typeof item === "string") return `<li>${qInline(item)}</li>`;
+      const lbl = item.label ? `<span class="kit-q-dlabel">${qx(item.label)}:</span>` : "";
+      const txt = item.text != null ? qInline(item.text) : "";
+      const sub = Array.isArray(item.items) && item.items.length ? `<ul>${item.items.filter(Boolean).map((x) => `<li>${qInline(x)}</li>`).join("")}</ul>` : "";
+      return `<li>${lbl}${txt}${sub}</li>`;
+    });
+    return rows.length ? `<ul class="kit-q-details">${rows.join("")}</ul>` : "";
+  }
+  function qContextHtml(val) {
+    if (val == null || val === "") return "";
+    if (Array.isArray(val) || typeof val === "object") return qDetailsHtml(val);
+    const blocks = String(val).trim().split(/\n{2,}/).filter(Boolean);
+    const parts = blocks.map((block) => {
+      const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (lines.length && lines.every((l) => /^[-*•]\s+/.test(l))) {
+        return `<ul>${lines.map((l) => `<li>${qInline(l.replace(/^[-*•]\s+/, ""))}</li>`).join("")}</ul>`;
+      }
+      const out = [];
+      let ul = [];
+      const flushUl = () => { if (ul.length) { out.push(`<ul>${ul.map((x) => `<li>${qInline(x)}</li>`).join("")}</ul>`); ul = []; } };
+      let para = [];
+      const flushPara = () => { if (para.length) { out.push(`<p>${para.map(qInline).join("<br>")}</p>`); para = []; } };
+      for (const line of lines) {
+        if (/^[-*•]\s+/.test(line)) { flushPara(); ul.push(line.replace(/^[-*•]\s+/, "")); }
+        else { flushUl(); para.push(line); }
+      }
+      flushPara(); flushUl();
+      return out.join("");
+    });
+    return parts.length ? `<div class="kit-q-context">${parts.join("")}</div>` : "";
+  }
+  function qEvidenceHtml(ev) {
+    const items = (Array.isArray(ev) ? ev : ev ? [ev] : []).filter(Boolean);
+    return items.length ? `<div class="kit-q-evidence">${items.map((x) => `<span class="tag outline">${qInline(x)}</span>`).join("")}</div>` : "";
+  }
   /* Notes from the agent on an item (a question, a step): authored ones from the spec ({text, author, at, tone}
      or a plain string, plus a legacy `advice` string) and live items saved with artifact data append. Newest last;
      older than the latest two fold away; resolved items are hidden. */
@@ -328,9 +371,10 @@
     const card = (q, qi) => {
       const pics = q.options.map((o) => visual(q, o)), anyPic = pics.some(Boolean), anyThen = q.options.some((o) => o.then);
       const next = qi + 1 < total ? `#q-${qx(list[qi + 1].id)}` : sumHost ? "#q-summary" : "";
+      const ctxHtml = (q.context ? qContextHtml(q.context) : "") + (q.details ? qDetailsHtml(q.details) : "") + (q.contextHtml ? `<div class="kit-q-context">${String(q.contextHtml)}</div>` : "");
       return `<section class="kit-q" id="q-${qx(q.id)}" data-q="${qx(q.id)}" aria-labelledby="qt-${qx(q.id)}">
         <header class="kit-q-head"><span class="kit-q-num">${pad2(qi + 1)}</span>
-          <div><${H} id="qt-${qx(q.id)}">${qx(q.title)}</${H}>${q.context ? `<p class="kit-q-context">${qx(q.context)}</p>` : ""}${q.evidence ? `<span class="tag outline">${qx(q.evidence)}</span>` : ""}<div class="kit-q-updates" aria-live="polite"></div></div>
+          <div><${H} id="qt-${qx(q.id)}">${qx(q.title)}</${H}>${ctxHtml}${qEvidenceHtml(q.evidence)}<div class="kit-q-updates" aria-live="polite"></div></div>
           <span class="kit-q-state" data-state="open">${qx(L.open)}</span></header>
         <div class="kit-q-opts n${q.options.length}" role="radiogroup" aria-labelledby="qt-${qx(q.id)}">${q.options.map((o, oi) => `
           <button type="button" class="kit-q-opt" role="radio" aria-checked="false" tabindex="${oi === 0 ? 0 : -1}" data-opt="${qx(o.id)}">
@@ -338,13 +382,14 @@
             <span class="kit-q-body">
               <span class="kit-q-top"><span class="kit-q-radio" aria-hidden="true"></span><b>${qx(o.label)}</b></span>
               ${o.id === q.recommended || o.effort ? `<span class="kit-q-tags">${o.id === q.recommended ? `<span class="tag accent">${qx(L.recommended)}</span>` : ""}${o.effort ? `<span class="tag outline">Effort ${qx(o.effort)}</span>` : ""}</span>` : ""}
-              ${o.summary ? `<span class="kit-q-sum">${qx(o.summary)}</span>` : ""}
-              ${(o.pros || []).filter(Boolean).length || (o.cons || []).filter(Boolean).length ? `<span class="kit-q-pc">${(o.pros || []).filter(Boolean).map((p) => `<span class="pro">${qx(p)}</span>`).join("")}${(o.cons || []).filter(Boolean).map((c) => `<span class="con">${qx(c)}</span>`).join("")}</span>` : ""}
+              ${o.summary ? `<span class="kit-q-sum">${qInline(o.summary)}</span>` : ""}
+              ${(o.pros || []).filter(Boolean).length || (o.cons || []).filter(Boolean).length ? `<span class="kit-q-pc">${(o.pros || []).filter(Boolean).map((p) => `<span class="pro">${qInline(p)}</span>`).join("")}${(o.cons || []).filter(Boolean).map((c) => `<span class="con">${qInline(c)}</span>`).join("")}</span>` : ""}
             </span>
           </button>`).join("")}
         </div>
+        ${q.why ? `<div class="kit-q-why"><b>${qx(L.why)}</b><span>${qInline(q.why)}</span></div>` : ""}
         <div class="kit-q-foot">
-          ${anyThen ? `<div class="kit-q-then"><b>${qx(L.then)}</b><span></span></div>` : q.why ? `<div class="kit-q-then chosen"><b>${qx(L.why)}</b><span>${qx(q.why)}</span></div>` : ""}
+          ${anyThen ? `<div class="kit-q-then"><b>${qx(L.then)}</b><span></span></div>` : ""}
           <label class="kit-q-note"><span>Note for the agent <em>optional</em></span><textarea rows="2" placeholder="Anything the agent should know about this choice…"></textarea></label>
           <div class="kit-q-meta"><span class="who" aria-live="polite"></span><span class="spacer"></span><button class="btn ghost" type="button" data-clear hidden>Clear answer</button>${next ? `<a class="btn ghost" href="${next}">${qi + 1 < total ? "Next question" : "Review answers"} ↓</a>` : ""}</div>
         </div></section>`;

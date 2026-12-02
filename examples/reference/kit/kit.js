@@ -55,18 +55,22 @@
                            theme/style changes; full screen, source, syntax error with line — Kit.diagram(el, spec)
 
    Shared libraries (served once by the artifact server at /_artifact/libs/, not part of kit/):
-     Kit.libs.load("diagram" | "highlight" | "d3") → Promise of the module; d3: const d3 = await Kit.libs.load("d3")
+     Kit.libs.load("diagram" | "chart" | "highlight" | "d3") → Promise of the module; d3: const d3 = await Kit.libs.load("d3")
      Kit.libs.color("--accent") → "#rrggbb" for the current style and mode (for d3 and canvas drawing)
-     Opened from disk or another host they are missing: diagrams show their source, code keeps the built-in colouring.
+     Opened from disk or another host they are missing: diagrams show their source, ECharts show their data table, code keeps the built-in colouring.
      <html data-kit-libs="off"> keeps a page on the built-in renderers.
 
    Charts (all theme-aware, hover tooltips, legend for ≥2 series,
    and a table view when wrapped in .chart-card with a .as-table button):
-     Kit.chart.line(el, {labels, series:[{name, values}], format, yMin, refs})
-     Kit.chart.column(el, {labels, series:[...], stacked, format})
-     Kit.chart.bar(el, {labels, series:[{name, values}], format})   horizontal
-     Kit.chart.donut(el, {labels, values, format, center})
-     Kit.chart.spark(el, {values})
+     Built-in SVG (zero dependencies, works offline too):
+       Kit.chart.line(el, {labels, series:[{name, values}], format, yMin, refs})
+       Kit.chart.column(el, {labels, series:[...], stacked, format})
+       Kit.chart.bar(el, {labels, series:[{name, values}], format})   horizontal
+       Kit.chart.donut(el, {labels, values, format, center})
+       Kit.chart.spark(el, {values})
+     Apache ECharts (interactive rich charts served from /_artifact/libs/chart.js; auto-themed from kit tokens):
+       Kit.chart.echarts(el, option)  or declarative <div data-chart='{"xAxis":…,"series":…}'> / <div data-chart-src="DATA.x">
+       Supports line, bar, pie/donut, scatter, radar, heatmap, treemap, sankey, funnel, gauge, candlestick, dataZoom, toolbox.
    Series colours follow slot order --s1…--s5 (fixed, never cycled); pin one with
    {name, values, slot: 2}. Pass tickFormat to format axis ticks differently from values.
    Rendered content late? Call Kit.refresh() to wire tables, copy buttons, reveals, charts.
@@ -750,17 +754,186 @@
     },
   };
 
-  // Declarative charts: <div data-chart="line" data-src="REPORT.throughput"></div>
+  // Apache ECharts interactive charts (/_artifact/libs/chart.js), auto-themed from kit tokens + .as-table fallback.
+  const chartsLive = new Set();
+  let chartRedraw = null;
+  const redrawCharts = () => { clearTimeout(chartRedraw); chartRedraw = setTimeout(() => chartsLive.forEach((c) => (c.el.isConnected ? c.draw() : chartsLive.delete(c))), 60); };
+  document.addEventListener("kit:theme", redrawCharts);
+  document.addEventListener("kit:style", redrawCharts);
+  if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawCharts);
+
+  function echartsTable(opt) {
+    if (!opt || typeof opt !== "object") return "";
+    const render = (head, rows) => {
+      if (!rows.length) return "";
+      return `<div class="table-wrap"><table class="table compact"><thead><tr>${head.map((h, i) => `<th class="${i ? "num" : ""}">${esc(String(h ?? ""))}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td class="${i ? "num" : ""}">${esc(String(c ?? "—"))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    };
+    const fmtVal = (v) => {
+      if (v == null) return "—";
+      if (Array.isArray(v)) return v.join(", ");
+      if (typeof v === "object") return v.value != null ? fmtVal(v.value) : Object.entries(v).map(([k, x]) => `${k}: ${x}`).join(", ");
+      return String(v);
+    };
+    const ds = Array.isArray(opt.dataset) ? opt.dataset[0] : opt.dataset;
+    if (ds && Array.isArray(ds.source) && ds.source.length) {
+      const first = ds.source[0];
+      if (Array.isArray(first)) return render(first, ds.source.slice(1));
+      if (first && typeof first === "object") {
+        const keys = Array.isArray(ds.dimensions) && ds.dimensions.length ? ds.dimensions : Object.keys(first);
+        return render(keys, ds.source.map((r) => keys.map((k) => fmtVal(r[k]))));
+      }
+    }
+    const series = Array.isArray(opt.series) ? opt.series : opt.series ? [opt.series] : [];
+    if (!series.length) return "";
+    const first = series[0];
+    if (first && Array.isArray(first.links) && first.links.length) {
+      return render(["Source", "Target", "Value"], first.links.map((l) => [l.source, l.target, fmtVal(l.value)]));
+    }
+    const axOf = (a) => (Array.isArray(a) ? a[0] : a);
+    const xAx = axOf(opt.xAxis), yAx = axOf(opt.yAxis);
+    const xCats = xAx && Array.isArray(xAx.data) ? xAx.data : null;
+    const yCats = yAx && Array.isArray(yAx.data) ? yAx.data : null;
+    if (first && first.type === "heatmap" && Array.isArray(first.data) && xCats && yCats) {
+      const grid = new Map(first.data.map((d) => [`${d[0]}:${d[1]}`, d[2]]));
+      return render([opt.xLabel || "", ...xCats], yCats.map((y, yi) => [y, ...xCats.map((_, xi) => fmtVal(grid.get(`${xi}:${yi}`)))]));
+    }
+    const cats = xCats || yCats;
+    if (cats && cats.length) {
+      const head = [opt.xLabel || (xAx && xAx.name) || (yAx && yAx.name) || "", ...series.map((s, i) => s.name || `Series ${i + 1}`)];
+      const rows = cats.map((c, i) => [String(c), ...series.map((s) => fmtVal(Array.isArray(s.data) ? s.data[i] : null))]);
+      return render(head, rows);
+    }
+    if (series.length === 1 && Array.isArray(first.data) && first.data.length && typeof first.data[0] === "object" && !Array.isArray(first.data[0])) {
+      return render([opt.xLabel || "Item", first.name || "Value"], first.data.map((d, i) => [d.name ?? `#${i + 1}`, fmtVal(d.value)]));
+    }
+    if (first && first.type === "radar" && opt.radar && Array.isArray(opt.radar.indicator) && Array.isArray(first.data)) {
+      const ind = opt.radar.indicator.map((x) => x.name || "");
+      return render(["Series", ...ind], first.data.map((d, i) => [d.name || `Series ${i + 1}`, ...(Array.isArray(d.value) ? d.value.map(fmtVal) : [])]));
+    }
+    const rowsLen = Math.max(0, ...series.map((s) => (Array.isArray(s.data) ? s.data.length : 0)));
+    if (!rowsLen) return "";
+    return render([opt.xLabel || "#", ...series.map((s, i) => s.name || `Series ${i + 1}`)],
+      Array.from({ length: rowsLen }, (_, i) => [String(i + 1), ...series.map((s) => fmtVal(Array.isArray(s.data) ? s.data[i] : null))]));
+  }
+  function echartsTheme() {
+    const c = Kit.libs.color, t = (k) => c("--" + k);
+    const panel = t("panel");
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(panel.substr(i, 2), 16) / 255);
+    const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
+    const rs = getComputedStyle(document.documentElement);
+    return {
+      dark, ink: t("ink"), muted: t("muted"), panel, soft: t("soft"), line: t("line"), strong: t("line-strong"), accent: t("accent"),
+      series: [1, 2, 3, 4, 5].map((i) => t("s" + i)),
+      font: getComputedStyle(document.body).fontFamily,
+      mono: rs.getPropertyValue("--mono").trim(),
+    };
+  }
+  function echartsSpec(el) {
+    const src = el.getAttribute("data-chart-src") || el.getAttribute("data-src");
+    const raw = (el.getAttribute("data-chart") || "").trim();
+    let cfg = src ? src.split(".").reduce((o, k) => (o ? o[k] : undefined), window) : raw[0] === "{" ? JSON.parse(raw) : el.dataset.spec ? JSON.parse(el.dataset.spec) : null;
+    if (src && cfg == null) throw new Error(`nothing at window.${src}`);
+    if (!cfg) {
+      const s = $(':scope > script[type="application/json"], :scope > script[type="text/plain"]', el);
+      if (s && s.textContent.trim()) cfg = JSON.parse(s.textContent);
+    }
+    if (!cfg || typeof cfg !== "object") throw new Error("missing ECharts JSON option ({series, …})");
+    cfg = { ...cfg };
+    if (cfg.height == null && el.dataset.height) cfg.height = Number(el.dataset.height);
+    if (cfg.renderer == null && el.dataset.renderer) cfg.renderer = el.dataset.renderer;
+    return cfg;
+  }
+  Kit.chart.echarts = function echartsChart(el, spec) {
+    let cfg = spec ? { ...spec } : echartsSpec(el);
+    el.dataset.wired = "1";
+    el.classList.add("chart", "kit-echarts");
+    const card = el.closest(".chart-card");
+    const btn = card && $(".as-table", card);
+    const st = { chart: null, ro: null, asTable: false, gen: 0 };
+    const kill = () => {
+      if (st.ro) { try { st.ro.disconnect(); } catch {} st.ro = null; }
+      if (st.chart) { try { st.chart.dispose(); } catch {} st.chart = null; }
+    };
+    async function draw() {
+      const gen = ++st.gen;
+      kill();
+      if (st.asTable) {
+        delete el.dataset.drawing;
+        el.dataset.state = "table";
+        el.innerHTML = echartsTable(cfg) || '<p class="muted">No tabular data available for this chart.</p>';
+        return;
+      }
+      el.dataset.drawing = "1";
+      let lib;
+      try { lib = await Kit.libs.load("chart"); }
+      catch (e) {
+        if (gen !== st.gen) return;
+        delete el.dataset.drawing;
+        el.dataset.state = "source";
+        const tbl = echartsTable(cfg);
+        el.innerHTML = `<p class="kit-dg-note">Interactive charts are drawn by the artifact server; showing the data table instead.</p>${tbl}`;
+        return;
+      }
+      try {
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        if (gen !== st.gen) return;
+        const { height, renderer, xLabel, ...option } = cfg;
+        const h = Number(height) || 320;
+        const label = (option.title && (Array.isArray(option.title) ? option.title[0]?.text : option.title.text)) || "Chart";
+        el.innerHTML = `<div class="kit-ec-box" style="--ec-h:${h}px" role="img" aria-label="${esc(String(label))}"></div>`;
+        const box = $(".kit-ec-box", el);
+        st.chart = lib.create(box, option, echartsTheme(), { renderer });
+        if (typeof ResizeObserver !== "undefined") {
+          st.ro = new ResizeObserver(() => { if (st.chart && !st.chart.isDisposed()) st.chart.resize(); });
+          st.ro.observe(box);
+        }
+        delete el.dataset.drawing;
+        el.dataset.state = "ready";
+        el.dispatchEvent(new CustomEvent("kit:chart", { bubbles: true, detail: { chart: st.chart } }));
+      } catch (e) {
+        if (gen !== st.gen) return;
+        delete el.dataset.drawing;
+        el.dataset.state = "error";
+        el.innerHTML = `<p class="kit-block-error">This chart could not be drawn: ${esc(e.message)}</p>`;
+        console.error("Kit: chart failed:", e.message);
+      }
+    }
+    if (btn && !btn.dataset.wired) {
+      btn.dataset.wired = "1";
+      btn.setAttribute("aria-pressed", "false");
+      btn.addEventListener("click", () => { st.asTable = !st.asTable; btn.setAttribute("aria-pressed", String(st.asTable)); draw(); });
+    }
+    const api = {
+      el, draw,
+      chart: () => st.chart,
+      update(next) { cfg = { ...cfg, ...next }; draw(); },
+      destroy() { kill(); chartsLive.delete(api); },
+    };
+    chartsLive.add(api);
+    draw();
+    return api;
+  };
+
+  // Declarative charts:
+  //   Built-in SVG:   <div data-chart="line" data-src="REPORT.throughput"></div>
+  //   Apache ECharts: <div data-chart='{"xAxis":…,"series":…}'></div>, <div data-chart-src="DATA.sales"></div>,
+  //                   <div data-chart="echarts" data-src="DATA.sales"></div>, or <div data-chart><script type="application/json">…</script></div>
   function wireCharts() {
-    $$("[data-chart]").forEach((el) => {
+    $$("[data-chart], [data-chart-src]").forEach((el) => {
       if (el.dataset.wired) return;
-      const kind = el.dataset.chart;
-      let spec = null;
-      if (el.dataset.src) spec = el.dataset.src.split(".").reduce((o, k) => (o ? o[k] : undefined), window);
-      else if (el.dataset.spec) { try { spec = JSON.parse(el.dataset.spec); } catch (e) { console.warn("Bad data-spec", el); } }
-      if (!spec || !Kit.chart[kind]) return;
-      el.dataset.wired = "1";
-      Kit.chart[kind](el, spec);
+      const raw = (el.getAttribute("data-chart") || "").trim();
+      const svgKinds = new Set(["line", "column", "bar", "donut", "spark"]);
+      if (raw && svgKinds.has(raw)) {
+        let spec = null;
+        if (el.dataset.src) spec = el.dataset.src.split(".").reduce((o, k) => (o ? o[k] : undefined), window);
+        else if (el.dataset.spec) { try { spec = JSON.parse(el.dataset.spec); } catch (e) { console.warn("Bad data-spec", el); } }
+        if (!spec || !Kit.chart[raw]) return;
+        el.dataset.wired = "1";
+        Kit.chart[raw](el, spec);
+        return;
+      }
+      try { Kit.chart.echarts(el); }
+      catch (e) { el.dataset.wired = "1"; el.innerHTML = `<p class="kit-block-error">This chart could not be shown: ${esc(e.message)}</p>`; console.error("Kit: chart failed", el, e); }
     });
   }
   Kit.wireCharts = wireCharts;
@@ -932,14 +1105,23 @@
   }
   Kit.flow = flow;
 
-  // Risk table with worded likelihood (and impact) tags.
+  // Risk table with worded likelihood (and impact) tags; cells support arrays, bullet lines, newlines, `code` and **bold**.
   const LEVEL = { low: ["good", "Low"], medium: ["warn", "Medium"], high: ["bad", "High"] };
   const level = (v) => { const k = String(v || "").toLowerCase(); return LEVEL[k] ? `<span class="tag ${LEVEL[k][0]} dot">${LEVEL[k][1]}</span>` : ex(v); };
+  const cellInline = (s) => ex(s).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  function cellRich(v) {
+    if (Array.isArray(v)) { const items = v.filter(Boolean); return items.length ? `<ul>${items.map((x) => `<li>${cellInline(x)}</li>`).join("")}</ul>` : ""; }
+    const lines = String(v == null ? "" : v).split("\n").map((l) => l.trim()).filter(Boolean);
+    if (lines.length > 1 && lines.every((l) => /^[-*•]\s+/.test(l))) {
+      return `<ul>${lines.map((l) => `<li>${cellInline(l.replace(/^[-*•]\s+/, ""))}</li>`).join("")}</ul>`;
+    }
+    return lines.map(cellInline).join("<br>");
+  }
   function risks(el, list) {
     if (!Array.isArray(list)) return;
     const impact = list.some((r) => r.impact);
     el.innerHTML = `<div class="table-wrap"><table class="table kit-risks"><thead><tr><th>Risk</th><th>Likelihood</th>${impact ? "<th>Impact</th>" : ""}<th>How the plan handles it</th></tr></thead><tbody>` +
-      list.map((r) => `<tr><td>${ex(r.risk)}</td><td>${level(r.likelihood)}</td>${impact ? `<td>${level(r.impact)}</td>` : ""}<td>${ex(r.plan)}</td></tr>`).join("") + "</tbody></table></div>";
+      list.map((r) => `<tr><td>${cellRich(r.risk)}</td><td>${level(r.likelihood)}</td>${impact ? `<td>${level(r.impact)}</td>` : ""}<td>${cellRich(r.plan)}</td></tr>`).join("") + "</tbody></table></div>";
     el.dataset.wired = "1";
   }
   Kit.risks = risks;

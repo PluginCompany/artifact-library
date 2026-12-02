@@ -89,7 +89,7 @@ export class Previews {
             ]);
           });
           await page.waitForFunction(
-            () => document.querySelectorAll('.kit-diagram:not([data-state]), .kit-diagram[data-drawing]').length === 0,
+            () => document.querySelectorAll('.kit-diagram:not([data-state]), .kit-diagram[data-drawing], .kit-echarts:not([data-state]), .kit-echarts[data-drawing]').length === 0,
             undefined,
             { timeout: 3000 },
           ).catch(() => {});

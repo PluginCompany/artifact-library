@@ -1,6 +1,6 @@
 {
   "name": "@plugincompany/artifact-library",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "description": "Self-hosted library for HTML artifacts made by people and AI agents: stable links, immutable versions, server-side previews and on-page feedback agents can read.",
   "keywords": [
     "artifacts",
@@ -77,6 +77,7 @@
     "@types/node": "^22.18.0",
     "@types/tar-stream": "^3.1.4",
     "d3": "^7.9.2",
+    "echarts": "^6.1.0",
     "esbuild": "^0.28.2",
     "shiki": "^4.6.0",
     "tsx": "^4.20.5",

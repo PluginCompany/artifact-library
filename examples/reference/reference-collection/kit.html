@@ -138,6 +138,7 @@
     <section id="layout">
       <h2 class="stitch">Page anatomy</h2>
       <p class="muted">Every page uses the same frame: a sticky <code>.topbar</code> with brand, section links and the theme toggle; a <code>.hero</code> with eyebrow, display title and lead; then <code>.wrap.section</code> blocks. Long documents use <code>.shell</code> with a <code>.side</code> nav, like this page. Start from <code>examples/reference/_template</code>.</p>
+      <p class="muted" style="margin-top:8px">The default <code>.wrap</code> measure is <code>1240px</code>. For sections with wide tables or large Mermaid diagrams, widen a whole section with <code>.wrap.wide</code> (<code>1520px</code>) or <code>.wrap.full</code> (edge to edge), or break a single block out inside a normal <code>.wrap</code> with <code>data-width="wide"</code> or <code>data-width="full"</code> (e.g. <code>&lt;div class="table-wrap" data-width="wide"&gt;</code> or <code>&lt;div data-diagram data-width="full"&gt;</code>). On phones every breakout stays inside the viewport.</p>
       <div class="demo-block"><header><b>Hero</b><span class="spacer"></span></header>
         <div class="demo" style="padding:0"><section class="hero" style="border-bottom:0"><div class="wrap hero-inner" style="padding-block:36px 30px">
           <div class="eyebrow">Report · Q3 2026 · <span class="tag thread" data-ref-only>Example content</span></div>
@@ -236,6 +237,7 @@
 
     <section id="tables">
       <h2 class="stitch">Tables &amp; folds</h2>
+      <p class="muted">Wrap tables in <code>.table-wrap</code>. Put <code>&lt;ul&gt;</code>/<code>&lt;ol&gt;</code> bullet lists or <code>&lt;br&gt;</code> inside <code>&lt;td&gt;</code> cells whenever a cell lists multiple points — <code>kit.css</code> keeps list spacing compact inside cells. Add <code>.nowrap</code> on short code/status cells, and widen wide tables with <code>data-width="wide"</code> or <code>data-width="full"</code> so desktop readers never hit a horizontal scrollbar (<code>artifact lint</code> warns <code>table-scrolls-desktop</code>).</p>
       <div class="demo-block"><header><b>Sortable table</b></header><div class="demo"><div class="table-wrap"><table class="table" data-sortable>
         <thead><tr><th data-sort>Mechanic</th><th data-sort>Bench</th><th data-sort="num" class="num">Repairs</th><th data-sort="num" class="num">First-time fix</th></tr></thead>
         <tbody><tr><td>Robin</td><td>A</td><td class="num">415</td><td class="num">96.9%</td></tr><tr><td>Jonas</td><td>B</td><td class="num">376</td><td class="num">95.9%</td></tr><tr><td>Kai</td><td>C</td><td class="num">368</td><td class="num">95.6%</td></tr></tbody>
@@ -271,14 +273,66 @@ export async function publish(dir: string, slug = "my-report") {
 
     <section id="charts">
       <h2 class="stitch">Charts</h2>
-      <p class="muted">SVG charts with hover tooltips, a legend for two or more series, and a table view. Series colours follow slots 1–5 in a fixed order, which keeps them distinguishable for colour-blind readers. One axis per chart.</p>
-      <div class="grid cols-2" style="margin-top:20px">
+      <p class="muted">Two options, both auto-themed in light and dark mode with hover tooltips and a <code>.as-table</code> toggle: built-in zero-dependency SVG charts (<code>Kit.chart.line|column|bar|donut|spark</code>) for quick lightweight visuals that also work offline, and <strong>Apache ECharts</strong> (<code>Kit.chart.echarts</code> or declarative <code>[data-chart]</code>, served once from <code>/_artifact/libs/chart.js</code>) for rich interactive charts — zooming, combo bar+line, scatter, radar, heatmap, treemap, sankey, funnel, gauge and candlestick. Series colours follow slots 1–5 in a fixed order.</p>
+      <h3 class="h3" style="margin:22px 0 8px">Built-in SVG charts</h3>
+      <div class="grid cols-2" style="margin-top:12px">
         <div class="chart-card"><header><div><h3>Line</h3><p>Weekly repairs by bench</p></div><button class="as-table" type="button">Table</button></header><div id="c-line"></div></div>
         <div class="chart-card"><header><div><h3>Stacked columns</h3><p>Monthly repairs by type</p></div><button class="as-table" type="button">Table</button></header><div id="c-col"></div></div>
         <div class="chart-card"><header><div><h3>Ranked bars</h3><p>Comeback reasons</p></div><button class="as-table" type="button">Table</button></header><div id="c-bar"></div></div>
         <div class="chart-card"><header><div><h3>Donut</h3><p>Where a mechanic’s day goes</p></div><button class="as-table" type="button">Table</button></header><div id="c-donut"></div></div>
       </div>
-      <pre data-copy style="margin-top:16px">Kit.chart.line(el, {
+      <h3 class="h3" style="margin:28px 0 8px">Interactive Apache ECharts</h3>
+      <p class="muted">Pass any standard ECharts JSON option in <code>data-chart</code>, <code>data-chart-src</code> or a <code>&lt;script type="application/json"&gt;</code> child (or call <code>Kit.chart.echarts(el, option)</code>). The kit injects palette tokens, responsive resizing, confined tooltips and a table view automatically. Opened from disk without the server, it shows the data table.</p>
+      <div class="grid cols-2" style="margin-top:12px">
+        <div class="chart-card">
+          <header><div><h3>Throughput &amp; latency</h3><p>Requests per minute vs p95 latency (hover or toggle series)</p></div><button class="as-table" type="button">Table</button></header>
+          <div data-chart data-height="290">
+            <script type="application/json">
+              {
+                "xAxis": {"type": "category", "data": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]},
+                "yAxis": [
+                  {"type": "value", "name": "req/min"},
+                  {"type": "value", "name": "ms"}
+                ],
+                "series": [
+                  {"name": "Requests", "type": "bar", "data": [420, 510, 540, 610, 580, 310, 290]},
+                  {"name": "p95 latency", "type": "line", "yAxisIndex": 1, "smooth": true, "data": [42, 46, 44, 51, 48, 35, 33]}
+                ]
+              }
+            </script>
+          </div>
+        </div>
+        <div class="chart-card">
+          <header><div><h3>Architecture trade-offs</h3><p>Radar comparison across five criteria (0–100)</p></div><button class="as-table" type="button">Table</button></header>
+          <div data-chart data-height="290">
+            <script type="application/json">
+              {
+                "legend": {"top": 2},
+                "radar": {
+                  "radius": "62%",
+                  "center": ["50%", "56%"],
+                  "indicator": [
+                    {"name": "Speed", "max": 100},
+                    {"name": "Simplicity", "max": 100},
+                    {"name": "Scale", "max": 100},
+                    {"name": "Low ops", "max": 100},
+                    {"name": "Query features", "max": 100}
+                  ]
+                },
+                "series": [{
+                  "type": "radar",
+                  "data": [
+                    {"name": "In-memory", "value": [94, 92, 62, 98, 60]},
+                    {"name": "SQLite FTS5", "value": [80, 76, 86, 82, 85]}
+                  ]
+                }]
+              }
+            </script>
+          </div>
+        </div>
+      </div>
+      <pre data-copy style="margin-top:16px">// Built-in SVG (lightweight, zero dependencies, works offline)
+Kit.chart.line(el, {
   labels: ["W27", "W28", "W29"],
   series: [{ name: "Bench A", values: [112, 115, 116] }, { name: "Bench B", values: [107, 109, 110] }],
   format: "int"          // int | dec1 | pct | compact | hours | (v) => string
@@ -286,7 +340,16 @@ export async function publish(dir: string, slug = "my-report") {
 Kit.chart.column(el, { labels, series, stacked: true });
 Kit.chart.bar(el, { labels, series: [{ name: "Cases", values }] });
 Kit.chart.donut(el, { labels, values, format: "pct", center: { value: "62%", label: "on the stand" } });
-// Wrap in .chart-card with a button.as-table to get the table toggle.</pre>
+
+// Apache ECharts (interactive: combo, radar, heatmap, treemap, sankey, funnel, gauge, dataZoom…)
+Kit.chart.echarts(el, {
+  height: 320,
+  xAxis: { type: "category", data: ["Mon", "Tue", "Wed"] },
+  yAxis: { type: "value" },
+  series: [{ name: "Throughput", type: "bar", data: [420, 510, 540] }]
+});
+// Or declarative: &lt;div data-chart-src="DATA.sales" data-height="320"&gt;&lt;/div&gt;
+// Wrap either kind in .chart-card with a button.as-table to get the table toggle.</pre>
     </section>
     <section id="saving">
       <h2 class="stitch">Saving &amp; comments</h2>
@@ -416,13 +479,13 @@ const stop = Kit.data.watch("state.", docs =&gt; render(docs));   // live update
 
     <section id="compare">
       <h2 class="stitch">Comparison table</h2>
-      <p class="muted">Every comparison of options is a table, not paragraphs. Add <code>class="compare"</code>: the first column names the option, and <code>tr.rec</code> marks the recommended row (kit.js adds the <i>Recommended</i> tag). On phones the first column stays put while the rest scrolls.</p>
-      <div class="demo-block"><header><b>Options compared</b></header><div class="demo"><div class="table-wrap"><table class="table compare">
-        <thead><tr><th>Engine</th><th>Query rule</th><th>Measured</th><th>New moving parts</th></tr></thead>
+      <p class="muted">Every comparison of options is a table, not paragraphs. Add <code>class="compare"</code>: the first column names the option, and <code>tr.rec</code> marks the recommended row (kit.js adds the <i>Recommended</i> tag). Use <code>&lt;ul&gt;&lt;li&gt;</code> inside cells when listing pros, cons or details; on wide 4+ column comparisons, add <code>data-width="wide"</code> or <code>data-width="full"</code> on <code>.table-wrap</code>. On phones the first column stays put while the rest scrolls.</p>
+      <div class="demo-block"><header><b>Options compared (with bulleted cells)</b></header><div class="demo"><div class="table-wrap"><table class="table compare">
+        <thead><tr><th>Engine</th><th>Query rule</th><th>Measured</th><th>Trade-offs</th></tr></thead>
         <tbody>
-          <tr class="rec"><td>In-memory substring</td><td>Every word must appear</td><td>21–38 ms over 60 MB of text</td><td>None</td></tr>
-          <tr><td>SQLite FTS5</td><td>Whole words or prefixes</td><td>3.6 s to index · 121 MB file</td><td>A database file</td></tr>
-          <tr><td>External engine</td><td>Words with typo tolerance</td><td>Not measured</td><td>A second container</td></tr>
+          <tr class="rec"><td>In-memory substring</td><td>Every word must appear</td><td class="nowrap">21–38 ms over 60 MB</td><td><ul><li>Zero new moving parts or backup files</li><li>Rebuilt cleanly at start-up from stored versions</li></ul></td></tr>
+          <tr><td>SQLite FTS5</td><td>Whole words or prefixes</td><td class="nowrap">3.6 s index · 121 MB</td><td><ul><li>Scales to multi-GB libraries</li><li>Adds a database file and migration lifecycle</li></ul></td></tr>
+          <tr><td>External engine</td><td>Words with typo tolerance</td><td class="nowrap">Not measured</td><td><ul><li>Rich ranking and fuzzy matching</li><li>Requires a second container and sync worker</li></ul></td></tr>
         </tbody></table></div></div></div>
     </section>
 
@@ -594,11 +657,13 @@ diff --git a/src/catalog.ts b/src/catalog.ts
 
     <section id="questions">
       <h2 class="stitch">Questions</h2>
-      <p class="muted">Several decisions on one page, answered by clicking an option. Each question has 2–4 options with a summary, pros and cons, effort and what happens next, and usually a recommended default; readers add a note, accept all defaults at once, review a summary and press <i>I’m done</i>. Answers are saved for the agent as <code>answer.&lt;id&gt;</code> and <code>state.submitted</code>, the same format as <code>ref-decision-questionnaire</code>. Needs <code>kit/kit-data.js</code>. Put the questions in <code>data-questions</code> as JSON, point <code>data-questions-src</code> at a global, or call <code>Kit.questions(el, spec)</code>.</p>
+      <p class="muted">Several decisions on one page, answered by clicking an option. Make every decision self-contained using structured <code>details</code> (<i>What happened</i>, <i>Why it happened</i>, <i>Why it’s a problem</i>, <i>What you’re deciding</i>) or bulleted/newline <code>context</code>, wrapping <code>evidence</code>, 2–4 options with pros/cons/effort/<code>then</code>, a recommended default and a <code>why</code> verdict. Readers add a note, accept all defaults at once, review a summary and press <i>I’m done</i>. Answers save as <code>answer.&lt;id&gt;</code> and <code>state.submitted</code> (needs <code>kit/kit-data.js</code>). Put the spec in <code>data-questions</code>, point <code>data-questions-src</code> at a global, or call <code>Kit.questions(el, spec)</code>.</p>
       <div class="table-wrap" style="margin-top:14px"><table class="table compact">
         <thead><tr><th>Field</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td><code>questions</code></td><td><code>[{id, title, context, evidence, recommended, why, options}]</code>; the answer is saved as <code>answer.&lt;id&gt;</code>, so keep ids stable</td></tr>
+          <tr><td><code>questions</code></td><td><code>[{id, title, context, details, contextHtml, evidence, recommended, why, options}]</code>; saved as <code>answer.&lt;id&gt;</code>, so keep ids stable</td></tr>
+          <tr><td><code>context</code>, <code>details</code></td><td><code>context</code> supports paragraphs, blank lines, bullet lists (<code>- …</code>), <code>**bold**</code> and <code>`code`</code> (or string arrays). <code>details</code> renders labelled brief rows: <code>[{label, text}]</code> or <code>[{label, items: […]}]</code></td></tr>
+          <tr><td><code>evidence</code>, <code>why</code></td><td><code>evidence</code> accepts a string or string array (wraps cleanly instead of clipping); <code>why</code> renders the verdict callout even when options also specify <code>then</code></td></tr>
           <tr><td><code>options</code></td><td><code>[{id, label, summary, pros, cons, effort, then}]</code>, with an optional picture: <code>image</code> (<code>"shots/a.webp"</code> or <code>{src, w, h, alt}</code>), <code>code</code> (+ <code>lang</code>), <code>html</code>, or <code>sketch</code> (a name in <code>sketches</code>)</td></tr>
           <tr><td><code>heading</code></td><td><code>3</code> (default) inside a chapter, <code>2</code> when the questions are the page's chapters</td></tr>
           <tr><td><code>nav</code>, <code>toolbar</code></td><td>Jump list beside the cards (from four questions); progress bar and <i>Accept all recommended</i></td></tr>
@@ -606,8 +671,8 @@ diff --git a/src/catalog.ts b/src/catalog.ts
           <tr><td><code>labels</code></td><td>Words for <code>recommended</code>, <code>keep</code>, <code>changed</code>, <code>open</code>, <code>then</code>, <code>why</code>, <code>acceptAll</code>, <code>done</code>; a code review uses Built / Agreed / Overruled</td></tr>
         </tbody>
       </table></div>
-      <div class="demo-block"><header><b>Two decisions with a summary</b></header><div class="demo">
-        <div data-questions='{"questions":[{"id":"sg-search","title":"How should search match words?","context":"Readers search titles, descriptions and page text. Plurals and typos currently miss.","recommended":"prefix","options":[{"id":"exact","label":"Exact words","summary":"Every word must appear as typed.","pros":["Predictable"],"cons":["Misses plurals"],"effort":"S","then":"Keep today&#39;s matching and document it.","code":"q=torque → torque","lang":"text"},{"id":"prefix","label":"Word starts","summary":"Words match from their start, so repair finds repairs.","pros":["Finds plurals","Still fast in memory"],"cons":["No typo tolerance"],"effort":"S","then":"Match word prefixes and add tests for plurals.","code":"q=repair → repair, repairs, repaired","lang":"text"},{"id":"fuzzy","label":"Typo tolerant","summary":"Close spellings match too.","pros":["Forgiving"],"cons":["Surprising matches","Needs an index"],"effort":"L","then":"Add an index with edit-distance matching.","code":"q=torqe → torque","lang":"text"}]},{"id":"sg-shots","title":"Where should screenshots go in a review?","recommended":"gallery","options":[{"id":"gallery","label":"One gallery near the top","summary":"Readers see the result before the code.","image":{"src":"shots/library.webp","w":1600,"h":844,"alt":"A gallery of library screenshots"},"then":"Use a sidebar gallery in the Screenshots chapter."},{"id":"inline","label":"Next to each change","summary":"Every change shows its own screen.","image":{"src":"shots/questionnaire.webp","w":1600,"h":996,"alt":"A single screenshot next to a change"},"then":"Put one image under each change card."}]}]}'></div>
+      <div class="demo-block"><header><b>Two self-contained decisions with structured context and a summary</b></header><div class="demo">
+        <div data-questions='{"questions":[{"id":"sg-search","title":"How should search match words?","details":[{"label":"Current state","text":"Search splits the query on spaces and requires every exact word to appear in the title, description or extracted page text."},{"label":"Why it’s a problem","items":["Plurals (`repairs` vs `repair`) and verb forms miss relevant pages.","Users often retry with shorter substrings when the first search returns zero rows."]},{"label":"What you’re deciding","text":"Whether to keep exact matching, switch to word-prefix matching in memory, or introduce a separate fuzzy search index."}],"evidence":["src/search.ts:48–72","21–38 ms over 60 MB corpus"],"recommended":"prefix","why":"Word-prefix matching solves 90% of missed queries (plurals and stems) with zero new dependencies and stays under 40 ms.","options":[{"id":"exact","label":"Exact words","summary":"Every word must appear as typed.","pros":["Predictable"],"cons":["Misses plurals"],"effort":"S","then":"Keep today&#39;s matching and document it.","code":"q=torque → torque","lang":"text"},{"id":"prefix","label":"Word starts","summary":"Words match from their start, so `repair` finds `repairs`.","pros":["Finds plurals and verb forms","Still fast in memory"],"cons":["No typo tolerance"],"effort":"S","then":"Match word prefixes and add tests for plurals.","code":"q=repair → repair, repairs, repaired","lang":"text"},{"id":"fuzzy","label":"Typo tolerant","summary":"Close spellings match too.","pros":["Forgiving"],"cons":["Surprising matches","Needs an index"],"effort":"L","then":"Add an index with edit-distance matching.","code":"q=torqe → torque","lang":"text"}]},{"id":"sg-shots","title":"Where should screenshots go in a review?","recommended":"gallery","options":[{"id":"gallery","label":"One gallery near the top","summary":"Readers see the result before the code.","image":{"src":"shots/library.webp","w":1600,"h":844,"alt":"A gallery of library screenshots"},"then":"Use a sidebar gallery in the Screenshots chapter."},{"id":"inline","label":"Next to each change","summary":"Every change shows its own screen.","image":{"src":"shots/questionnaire.webp","w":1600,"h":996,"alt":"A single screenshot next to a change"},"then":"Put one image under each change card."}]}]}'></div>
       </div></div>
     </section>
 
