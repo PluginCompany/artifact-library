@@ -46,12 +46,13 @@
                            on the artifact server upgraded to Shiki (230+ languages, VS Code grammars), diffs too.
                            data-numbers (data-start="12") shows line numbers, data-lines="3-5,9" marks lines
                            — Kit.highlight(text, lang) returns the built-in HTML, Kit.highlightAsync(text, lang) the best
-     [data-diagram]        Mermaid diagram rendered by very-nice-mermaid (native flowchart, sequence, class, state;
-                           other Mermaid types via lazy fallback) from a <script type="text/plain"> child, the element's
-                           text, JSON {source, caption, title, theme, look, edges, bridges} or window[data-diagram-src];
-                           also pre.mermaid / div.mermaid. data-caption, data-theme="arch"|"fancy", data-look="sketch".
-                           Kit colours, redrawn on theme/style changes; zoom, full screen, source, SVG download.
-                           A syntax error shows in place with its line — Kit.diagram(el, spec), Kit.diagram.render(text)
+     [data-diagram]        Interactive Mermaid diagram powered by very-nice-mermaid (drag/resize nodes with live edge
+                           re-routing, pan, zoom, minimap, reset layout, SVG/PNG export; native flowchart, sequence,
+                           class, state; lazy Mermaid fallback for ER, Gantt, pie, gitGraph, quadrant, xyChart, …).
+                           Source in <script type="text/plain">, element text, JSON {source, caption, title, theme,
+                           look, edges, bridges, minimap} or window[data-diagram-src]; also pre.mermaid / div.mermaid.
+                           data-caption, data-theme="arch"|"fancy", data-look="sketch". Kit colours, redrawn on
+                           theme/style changes; full screen, source, syntax error with line — Kit.diagram(el, spec)
 
    Shared libraries (served once by the artifact server at /_artifact/libs/, not part of kit/):
      Kit.libs.load("diagram" | "highlight" | "d3") → Promise of the module; d3: const d3 = await Kit.libs.load("d3")
@@ -1641,14 +1642,10 @@
   Kit.diff = diff;
 
   /* ---------- Diagrams ([data-diagram], .mermaid) ----------
-     Mermaid text drawn by the server's shared libraries (Mermaid + ELK layout), coloured from kit tokens and
-     redrawn when the style or mode changes. Readers zoom, open it full screen, view and copy the source and
-     download the SVG. A syntax error says what and where in place (and in the console, so artifact lint
-     reports it); without the shared libraries the source shows as code. */
-  const DG_ICON = {
-    minus: svgIcon("M3.5 8h9"), plus: svgIcon("M3.5 8h9M8 3.5v9"), fit: svgIcon("M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"),
-    code: svgIcon("M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"), save: svgIcon("M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"),
-  };
+     Interactive Mermaid diagrams powered by very-nice-mermaid (/_artifact/libs/diagram.js), coloured from
+     kit tokens and redrawn when the style or mode changes. Readers drag/resize nodes with live edge
+     re-routing, pan, zoom, use the minimap, open full screen, view/copy the source and export SVG/PNG. */
+  const DG_ICON = { code: svgIcon("M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5") };
   const dedentText = (text) => dedent(String(text || "").replace(/\t/g, "  ")).join("\n");
   const hexMix = (a, b, t) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.substr(i, 2), 16) * t + parseInt(b.substr(i, 2), 16) * (1 - t)).toString(16).padStart(2, "0")).join("");
   const luma = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -1698,9 +1695,10 @@
     if (src && spec == null) throw new Error(`nothing at window.${src}`);
     spec = typeof spec === "string" ? { source: spec } : { ...(spec || {}) };
     if (!spec.source) { const s = $(':scope > script[type="text/plain"], :scope > script[type="text/x-mermaid"]', el); spec.source = s ? s.textContent : el.textContent; }
-    for (const k of ["theme", "look", "style", "edges", "bridges", "layout", "caption", "title", "name"]) if (spec[k] == null && el.dataset[k]) spec[k] = el.dataset[k];
+    for (const k of ["theme", "look", "style", "edges", "bridges", "minimap", "layout", "caption", "title", "name"]) if (spec[k] == null && el.dataset[k]) spec[k] = el.dataset[k];
     if (spec.look === "hand" || spec.look === "handDrawn" || spec.look === "sketch" || spec.style === "sketch") spec.look = "sketch";
     if (typeof spec.bridges === "string") spec.bridges = spec.bridges !== "false";
+    if (typeof spec.minimap === "string") spec.minimap = spec.minimap !== "false";
     return spec;
   }
   const diagramsLive = new Set();
@@ -1718,74 +1716,83 @@
     node.dataset.wired = "1";
     node.classList.add("kit-diagram");
     const label = spec.title || spec.caption || "Diagram";
-    node.innerHTML = `<div class="kit-dg-view" tabindex="0" role="group" aria-label="${ex(label)}"><div class="kit-dg-canvas"><p class="kit-dg-wait">Drawing the diagram…</p></div></div>
+    node.innerHTML = `<div class="kit-dg-frame"><div class="kit-dg-stage" tabindex="0" role="group" aria-label="${ex(label)}"><p class="kit-dg-wait">Drawing the diagram…</p></div>
       <div class="kit-dg-tools" role="toolbar" aria-label="Diagram">
-        <button type="button" class="kd-btn" data-dg="out" aria-label="Zoom out" title="Zoom out (−)">${DG_ICON.minus}</button><button type="button" class="kd-btn" data-dg="fit" aria-label="Fit" title="Fit (0)">${DG_ICON.fit}</button><button type="button" class="kd-btn" data-dg="in" aria-label="Zoom in" title="Zoom in (+)">${DG_ICON.plus}</button>
         <button type="button" class="kd-btn" data-dg="full" aria-pressed="false" aria-label="Full screen" title="Full screen (F)">${ICON.expand}</button>
-        <button type="button" class="kd-btn" data-dg="source" aria-pressed="false" aria-label="Source" title="Show the Mermaid source">${DG_ICON.code}</button>
-        <button type="button" class="kd-btn" data-dg="save" aria-label="Download SVG" title="Download SVG">${DG_ICON.save}</button></div>
+        <button type="button" class="kd-btn" data-dg="source" aria-pressed="false" aria-label="Source" title="Show the Mermaid source">${DG_ICON.code}</button></div>
+      <button type="button" class="kit-dg-touch-btn" data-dg="touch" aria-pressed="false" aria-label="Enable touch drag and zoom">Interact</button></div>
       <pre class="kit-dg-src" data-lang="mermaid" data-copy hidden></pre>
       ${spec.caption ? `<figcaption>${ex(spec.caption)}</figcaption>` : ""}`;
-    const view = $(".kit-dg-view", node), canvas = $(".kit-dg-canvas", node), pre = $(".kit-dg-src", node), btn = (k) => $(`[data-dg="${k}"]`, node);
+    const stage = $(".kit-dg-stage", node), pre = $(".kit-dg-src", node), btn = (k) => $(`[data-dg="${k}"]`, node);
     pre.textContent = source;
-    const st = { z: 1, w: 0, h: 0, full: false, gen: 0, svg: null };
-    const fitScale = () => {
-      if (!st.w) return 1;
-      const cs = getComputedStyle(view), px = (k) => parseFloat(cs[k]) || 0; // clientWidth includes the padding
-      const vw = view.clientWidth - px("paddingLeft") - px("paddingRight") - 2, vh = st.full ? view.clientHeight - px("paddingTop") - px("paddingBottom") - 2 : Infinity;
-      return Math.min(1, vw / st.w, vh / st.h);
-    };
-    const zoom = (z, keepCenter = true) => {
-      if (!st.svg) return;
-      const cx = (view.scrollLeft + view.clientWidth / 2) / Math.max(1, view.scrollWidth), cy = (view.scrollTop + view.clientHeight / 2) / Math.max(1, view.scrollHeight);
-      st.z = Math.max(0.25, Math.min(8, z));
-      const w = st.w * fitScale() * st.z;
-      st.svg.style.width = w + "px"; st.svg.style.height = (w * st.h) / st.w + "px";
-      node.classList.toggle("kit-dg-pan", view.scrollWidth > view.clientWidth + 2 || view.scrollHeight > view.clientHeight + 2);
-      if (keepCenter) { view.scrollLeft = cx * view.scrollWidth - view.clientWidth / 2; view.scrollTop = cy * view.scrollHeight - view.clientHeight / 2; }
-      btn("fit").setAttribute("aria-pressed", String(Math.abs(st.z - 1) < 0.01));
-    };
+    const st = { full: false, touch: false, gen: 0, handle: null };
     const showSource = (show) => { pre.hidden = !show; btn("source").setAttribute("aria-pressed", String(show)); if (show) { wireCode(node); wireCopy(); } };
+    const setTouch = (on) => {
+      st.touch = on;
+      node.classList.toggle("kit-dg-touch", on);
+      const tb = btn("touch");
+      tb.setAttribute("aria-pressed", String(on));
+      tb.textContent = on ? "Done" : "Interact";
+      tb.setAttribute("aria-label", on ? "Lock diagram to scroll page" : "Enable touch drag and zoom");
+    };
+    const refit = () => { if (st.handle && st.handle.fit) st.handle.fit(); };
     const full = (on) => {
-      st.full = on; node.classList.toggle("kit-dg-max", on); document.documentElement.classList.toggle("kit-lb-open", on);
+      st.full = on;
+      if (!on && st.touch) setTouch(false);
+      node.classList.toggle("kit-dg-max", on);
+      document.documentElement.classList.toggle("kit-lb-open", on);
       btn("full").setAttribute("aria-pressed", String(on));
       if (window.artifactToolbar) window.artifactToolbar.hide(on);
-      zoom(1, false); if (on) view.focus({ preventScroll: true });
+      requestAnimationFrame(() => { refit(); if (on) stage.focus({ preventScroll: true }); });
     };
     async function draw() {
       const gen = ++st.gen;
       node.dataset.drawing = "1";
+      if (st.handle) { try { st.handle.destroy(); } catch {} st.handle = null; }
       let lib;
       try { lib = await Kit.libs.load("diagram"); }
       catch (e) {
         delete node.dataset.drawing;
         node.dataset.state = "source";
-        canvas.innerHTML = `<p class="kit-dg-note">Diagrams are drawn by the artifact server; this copy shows the Mermaid source.</p>`;
+        stage.innerHTML = `<p class="kit-dg-note">Diagrams are drawn by the artifact server; this copy shows the Mermaid source.</p>`;
         showSource(true); return;
       }
       try {
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
         const theme = diagramTheme();
-        const r = await lib.render(source, {
+        const opts = {
           vars: theme.vars, dark: theme.dark, font: theme.font, mono: theme.mono, radius: theme.radius,
           look: spec.look, theme: spec.theme, edges: spec.edges, bridges: spec.bridges, layout: spec.layout,
-        });
-        if (gen !== st.gen) return;
-        canvas.innerHTML = r.svg;
-        const svg = $("svg", canvas), vb = svg && svg.viewBox && svg.viewBox.baseVal;
-        if (!svg) throw new Error("Diagram renderer returned no drawing");
-        st.svg = svg; st.w = vb && vb.width ? vb.width : svg.getBBox().width; st.h = vb && vb.height ? vb.height : svg.getBBox().height;
-        svg.removeAttribute("height"); svg.style.maxWidth = "none";
-        svg.setAttribute("role", "img"); if (!svg.getAttribute("aria-label") && !svg.querySelector("title")) svg.setAttribute("aria-label", label);
-        delete node.dataset.drawing;
-        node.dataset.state = "ready"; node.dataset.type = r.type || "";
-        zoom(st.z, false);
-        node.dispatchEvent(new CustomEvent("kit:diagram", { bubbles: true, detail: { type: r.type, svg } }));
+          minimap: spec.minimap !== false, fitPadding: window.innerWidth <= 640 ? 18 : 36,
+          name: spec.name || spec.title || "diagram",
+        };
+        if (typeof lib.mount === "function") {
+          const r = await lib.mount(stage, source, opts);
+          if (gen !== st.gen) { try { r.destroy(); } catch {} return; }
+          st.handle = r;
+          const idealH = Math.max(320, Math.min(600, Math.round((r.height || 300) + 150)));
+          stage.style.setProperty("--dg-h", idealH + "px");
+          delete node.dataset.drawing;
+          node.dataset.state = "ready";
+          node.dataset.type = r.type || "";
+          node.dataset.interactive = "1";
+          r.fit();
+          requestAnimationFrame(() => { if (gen === st.gen) r.fit(); });
+          node.dispatchEvent(new CustomEvent("kit:diagram", { bubbles: true, detail: { type: r.type, handle: r } }));
+        } else {
+          const r = await lib.render(source, opts);
+          if (gen !== st.gen) return;
+          stage.innerHTML = `<div class="kit-dg-static">${r.svg}</div>`;
+          delete node.dataset.drawing;
+          node.dataset.state = "ready";
+          node.dataset.type = r.type || "";
+        }
       } catch (e) {
         if (gen !== st.gen) return;
         delete node.dataset.drawing;
-        node.dataset.state = "error"; st.svg = null;
-        canvas.innerHTML = `<p class="kit-block-error">This diagram could not be drawn${e.line ? ` (line ${e.line})` : ""}: ${ex(e.message)}</p>`;
+        node.dataset.state = "error";
+        st.handle = null;
+        stage.innerHTML = `<p class="kit-block-error">This diagram could not be drawn${e.line ? ` (line ${e.line})` : ""}: ${ex(e.message)}</p>`;
         if (e.line) { pre.dataset.lines = String(e.line); delete pre.dataset.hl; }
         showSource(true);
         console.error(`Kit: diagram failed${e.line ? " at line " + e.line : ""}: ${e.message.split("\n")[0]}`);
@@ -1794,38 +1801,73 @@
     node.addEventListener("click", (e) => {
       const b = e.target.closest("[data-dg]"); if (!b) return;
       const k = b.dataset.dg;
-      if (k === "in") zoom(st.z * 1.25); else if (k === "out") zoom(st.z / 1.25); else if (k === "fit") zoom(1, false);
-      else if (k === "full") full(!st.full);
+      if (k === "full") full(!st.full);
       else if (k === "source") showSource(pre.hidden);
-      else if (k === "save" && st.svg) {
-        const clone = st.svg.cloneNode(true); clone.setAttribute("xmlns", "http://www.w3.org/2000/svg"); clone.setAttribute("width", st.w); clone.setAttribute("height", st.h); clone.style.cssText = "";
-        clone.insertAdjacentHTML("afterbegin", `<rect width="100%" height="100%" fill="${Kit.libs.color("--panel")}"/>`);
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([clone.outerHTML], { type: "image/svg+xml" }));
-        a.download = String(spec.name || spec.title || "diagram").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".svg";
-        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      }
+      else if (k === "touch") setTouch(!st.touch);
     });
-    view.addEventListener("keydown", (e) => {
-      if (e.key === "+" || e.key === "=") { e.preventDefault(); zoom(st.z * 1.25); }
-      else if (e.key === "-") { e.preventDefault(); zoom(st.z / 1.25); }
-      else if (e.key === "0") { e.preventDefault(); zoom(1, false); }
+    stage.addEventListener("keydown", (e) => {
+      if (!st.handle) return;
+      if (e.key === "+" || e.key === "=") { e.preventDefault(); st.handle.zoomIn(); }
+      else if (e.key === "-") { e.preventDefault(); st.handle.zoomOut(); }
+      else if (e.key === "0") { e.preventDefault(); st.handle.fit(); }
+      else if (e.key === "r" || e.key === "R") { e.preventDefault(); st.handle.resetLayout(); }
       else if (e.key === "f" || e.key === "F") { e.preventDefault(); full(!st.full); }
     });
-    node.addEventListener("keydown", (e) => { if (e.key === "Escape" && st.full) { e.preventDefault(); full(false); } });
-    // Ctrl/⌘ + wheel or a pinch zooms; dragging pans once the drawing is larger than its frame.
-    view.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom(st.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12)); }, { passive: false });
-    let drag = null;
-    view.addEventListener("pointerdown", (e) => {
-      if (e.pointerType !== "mouse" || e.button !== 0 || !node.classList.contains("kit-dg-pan") || e.target.closest("a")) return;
-      drag = { x: e.clientX, y: e.clientY, l: view.scrollLeft, t: view.scrollTop }; view.setPointerCapture(e.pointerId); node.classList.add("kit-dg-drag");
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (st.full) { e.preventDefault(); full(false); }
+        else if (st.touch) { e.preventDefault(); setTouch(false); }
+      }
     });
-    view.addEventListener("pointermove", (e) => { if (drag) { view.scrollLeft = drag.l - (e.clientX - drag.x); view.scrollTop = drag.t - (e.clientY - drag.y); } });
-    const end = () => { drag = null; node.classList.remove("kit-dg-drag"); };
-    view.addEventListener("pointerup", end); view.addEventListener("pointercancel", end);
-    let lastW = 0;
-    if ("ResizeObserver" in window) new ResizeObserver(() => { const w = view.clientWidth; if (w && Math.abs(w - lastW) > 1) { lastW = w; zoom(st.z, false); } }).observe(view);
-    const api = { node, draw, zoom: (z) => zoom(z), full, source: () => source, svg: () => st.svg };
+    // Inline, plain wheel scrolls the page; Ctrl/⌘ + wheel (or any wheel in full screen) zooms VNM at the cursor.
+    stage.addEventListener("wheel", (e) => {
+      if (!st.full && !e.ctrlKey && !e.metaKey) e.stopPropagation();
+    }, { capture: true });
+    // On touch devices, inline single-finger swipe scrolls the page until Interact or Full screen is active;
+    // when active, 2-finger pinch zooms smoothly around the finger midpoint.
+    const touches = new Map();
+    let pinchDist = 0;
+    stage.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch") return;
+      if (e.target && e.target.closest && e.target.closest(".vnm-toolbar, .kit-dg-tools, .kit-dg-touch-btn")) return;
+      if (!st.full && !st.touch) { e.stopPropagation(); return; }
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        const [a, b] = [...touches.values()];
+        pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+        e.stopPropagation();
+      }
+    }, { capture: true });
+    stage.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2 && pinchDist > 0) {
+        e.stopPropagation();
+        const [a, b] = [...touches.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (Math.abs(d - pinchDist) / pinchDist >= 0.06) {
+          const vp = $(".vnm-viewport", stage);
+          if (vp) vp.dispatchEvent(new WheelEvent("wheel", {
+            clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2,
+            deltaY: d > pinchDist ? -100 : 100, ctrlKey: true, bubbles: true, cancelable: true,
+          }));
+          pinchDist = d;
+        }
+      }
+    }, { capture: true });
+    const dropTouch = (e) => { if (e.pointerType === "touch") { touches.delete(e.pointerId); if (touches.size < 2) pinchDist = 0; } };
+    stage.addEventListener("pointerup", dropTouch, { capture: true });
+    stage.addEventListener("pointercancel", dropTouch, { capture: true });
+    let lastW = 0, lastH = 0;
+    if ("ResizeObserver" in window) new ResizeObserver(() => {
+      const w = stage.clientWidth, h = stage.clientHeight;
+      if (w && h && (Math.abs(w - lastW) > 2 || Math.abs(h - lastH) > 2)) { lastW = w; lastH = h; refit(); }
+    }).observe(stage);
+    const api = {
+      node, draw, full, source: () => source,
+      fit: refit, resetLayout: () => st.handle && st.handle.resetLayout(),
+      svg: () => (st.handle && st.handle.svg ? st.handle.svg() : null),
+    };
     diagramsLive.add(api);
     draw();
     return api;

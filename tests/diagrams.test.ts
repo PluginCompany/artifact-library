@@ -38,7 +38,7 @@ test('diagram adapter renders flowcharts natively, namespaces SVG IDs, supports 
   );
 });
 
-test('diagram rendering in browser: native flowcharts skip mermaid.core, sequence fallback preserves Note/alt, errors show line numbers', { skip: (!browserAvailable || !existsSync(path.join(root, 'libs/dist/diagram.js'))) && 'Chromium or libs/dist not available' }, async t => {
+test('interactive diagrams in browser: drag/reroute/reset, wheel scroll safety, zero mermaid.core for flowcharts, fallbacks and errors', { skip: (!browserAvailable || !existsSync(path.join(root, 'libs/dist/diagram.js'))) && 'Chromium or libs/dist not available' }, async t => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'artifact-diagrams-'));
   const app = await buildApp({ dataDir, publicUrl: 'http://127.0.0.1', libsDir: path.join(root, 'libs/dist'), previews: false });
   await app.listen({ host: '127.0.0.1', port: 0 });
@@ -51,6 +51,7 @@ test('diagram rendering in browser: native flowcharts skip mermaid.core, sequenc
   await writeFile(path.join(dir, 'index.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Flowchart</title><link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/clean/clean.css"><script src="kit/kit.js" defer></script></head><body><main class="wrap section">
   <div id="flow" data-diagram><script type="text/plain">flowchart LR\n  A[Web]:::frontend --> B[(DB)]:::database</script></div>
+  <div style="height:1400px"></div>
 </main></body></html>`);
   await writeFile(path.join(dir, 'mixed.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mixed</title><link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/clean/clean.css"><script src="kit/kit.js" defer></script></head><body><main class="wrap section">
@@ -74,20 +75,50 @@ test('diagram rendering in browser: native flowcharts skip mermaid.core, sequenc
     await page.waitForFunction(() => document.querySelector('#flow')?.getAttribute('data-state') === 'ready', { timeout: 10000 });
     assert.equal(reqs.filter(p => p.includes('mermaid.core')).length, 0, `Flowchart-only page loaded mermaid.core: ${reqs.join(', ')}`);
 
+    // Interactive VNM node drag moves node + re-routes SVG edge live; Reset layout restores it.
+    const nodeEl = page.locator('#flow .vnm-node').first();
+    const edgeEl = page.locator('#flow .vnm-edge-layer path').first();
+    const b0 = (await nodeEl.boundingBox())!;
+    const d0 = await edgeEl.getAttribute('d');
+    await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b0.x + b0.width / 2 + 60, b0.y + b0.height / 2 + 40, { steps: 6 });
+    await page.mouse.up();
+    const b1 = (await nodeEl.boundingBox())!;
+    const d1 = await edgeEl.getAttribute('d');
+    assert.ok(Math.abs(b1.x - b0.x) > 25, 'Dragged node did not move');
+    assert.notEqual(d0, d1, 'Connected edge did not re-route on node drag');
+    await page.locator('#flow .vnm-toolbar button[title="Reset layout"]').click();
+    const b2 = (await nodeEl.boundingBox())!;
+    assert.ok(Math.abs(b2.x - b0.x) < 10, 'Reset layout did not restore node position');
+
+    // Plain mouse wheel inline scrolls the page instead of trapping the reader.
+    const s0 = await page.evaluate(() => window.scrollY);
+    const box = (await page.locator('#flow .kit-dg-stage').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 200);
+    await page.waitForTimeout(100);
+    const s1 = await page.evaluate(() => window.scrollY);
+    assert.ok(s1 > s0 + 50, 'Inline plain wheel did not scroll the page');
+
+    // Mixed diagram types: native sequence/state, fallback sequence (Note/alt) & ER, syntax error.
     await page.goto(`${origin}/artifacts/diag-test/mixed.html`, { waitUntil: 'load' });
     await page.waitForFunction(() => document.querySelectorAll('.kit-diagram:not([data-state]), .kit-diagram[data-drawing]').length === 0, { timeout: 15000 });
     const res = await page.evaluate(() => Object.fromEntries(
       ['seq-native', 'seq-note', 'state', 'er', 'bad'].map(id => {
         const el = document.getElementById(id)!;
-        const svg = el.querySelector('svg');
-        return [id, { state: el.dataset.state, type: el.dataset.type, text: svg?.textContent || '', err: el.querySelector('.kit-block-error')?.textContent || '' }];
+        const svg = el.querySelector('.vnm-world svg');
+        return [id, { state: el.dataset.state, type: el.dataset.type, hasVp: Boolean(el.querySelector('.vnm-viewport')), text: svg?.textContent || '', err: el.querySelector('.kit-block-error')?.textContent || '' }];
       }),
     ));
     assert.equal(res['seq-native'].state, 'ready');
+    assert.equal(res['seq-native'].hasVp, true);
     assert.equal(res['seq-note'].state, 'ready');
     assert.match(res['seq-note'].text, /prepares update/);
     assert.equal(res['state'].state, 'ready');
+    assert.equal(res['state'].hasVp, true);
     assert.equal(res['er'].state, 'ready');
+    assert.equal(res['er'].hasVp, true);
     assert.equal(res['bad'].state, 'error');
     assert.match(res['bad'].err, /\(line 2\)/);
     await ctx.close();

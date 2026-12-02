@@ -2,21 +2,31 @@
    kit.js only uses this module's exports, so the libraries behind it can be upgraded on the server
    without changing pages that were published earlier. Keep these signatures stable:
 
-     render(source, {vars, dark, look, style, theme, edges, bridges, font, mono, radius}) → Promise<{svg, type}>
-     parse(source)                                                                        → Promise<{type}>
-     version                                                                              very-nice-mermaid version string
+     mount(el, source, {vars, dark, look, style, theme, edges, bridges, font, mono, radius, minimap, name})
+       → Promise<{type, width, height, interactive, fit, zoomIn, zoomOut, resetLayout, svg, destroy}>
+     render(source, {vars, dark, look, style, theme, edges, bridges, font, mono, radius})
+       → Promise<{svg, type}>
+     parse(source)
+       → Promise<{type}>
+     version
+       very-nice-mermaid version string
 
    Flowcharts render natively with zero mermaid.js download. Clean sequence, class and state diagrams
-   use very-nice-mermaid's native re-skinned renderer; diagrams with blocks/notes that the native reader
-   would omit, and other Mermaid diagram types (ER, gantt, pie, gitGraph, quadrant, xyChart, …), render
-   through the lazily loaded mermaid.js chunk styled with the same kit tokens. */
+   use very-nice-mermaid's native interactive/re-skinned renderer; diagrams with blocks/notes that the
+   native reader would omit, and other Mermaid diagram types (ER, gantt, pie, gitGraph, quadrant,
+   xyChart, …), render through the lazily loaded mermaid.js chunk styled with the same kit tokens. */
 import {
   classify,
   defineTheme,
+  layout as layoutFlowchart,
   layoutClass,
   layoutSequence,
   layoutState,
   loadMermaid,
+  mount as mountVnm,
+  mountClass,
+  mountSequence,
+  mountState,
   parse as parseFlowchart,
   readClassModel,
   readSequenceModel,
@@ -81,6 +91,13 @@ function resolveRenderStyle(opts = {}) {
   return s === "sketch" || s === "handDrawn" || s === "hand" ? "sketch" : "clean";
 }
 
+function hexToRgba(hex, alpha) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+  if (!m) return undefined;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+
 function buildTheme(opts = {}) {
   const dark = Boolean(opts.dark);
   const v = opts.vars || {};
@@ -98,6 +115,9 @@ function buildTheme(opts = {}) {
   const bad = v.critBorderColor || (dark ? "#f87171" : "#b91c1c");
   const badSoft = v.critBkgColor || (dark ? "#351a1d" : "#fef2f2");
 
+  const minimapBg = hexToRgba(soft, 0.92) || (dark ? "rgba(24,28,36,0.92)" : "rgba(246,247,249,0.92)");
+  const minimapViewport = hexToRgba(accent, dark ? 0.3 : 0.22) || "rgba(59,130,246,0.24)";
+
   const preset = typeof opts.theme === "string" ? opts.theme.trim().toLowerCase() : "";
   const fontFamily = cleanFont(opts.font);
   const monoFamily = cleanFont(opts.mono);
@@ -107,7 +127,7 @@ function buildTheme(opts = {}) {
     const base = preset === "arch-light" ? "arch-light" : dark ? "arch" : "arch-light";
     return defineTheme(
       {
-        colors: { background: panel, edgeLabelBg: panel },
+        colors: { background: panel, edgeLabelBg: panel, minimapBg, minimapViewport },
         ...(monoFamily ? { font: { family: monoFamily, mono: monoFamily } } : {}),
         ...(edgeStyle ? { edge: { style: edgeStyle } } : {}),
       },
@@ -118,7 +138,7 @@ function buildTheme(opts = {}) {
   if (preset === "fancy") {
     return defineTheme(
       {
-        colors: { background: panel, edgeLabelBg: panel, accent },
+        colors: { background: panel, edgeLabelBg: panel, accent, minimapBg, minimapViewport },
         ...(fontFamily ? { font: { family: fontFamily } } : {}),
         edge: { style: edgeStyle || "curved" },
         effects: { gradient: true },
@@ -143,6 +163,8 @@ function buildTheme(opts = {}) {
         subgraphStroke: strong,
         subgraphText: muted,
         accent,
+        minimapBg,
+        minimapViewport,
         roles: {
           accent: { fill: accentSoft, stroke: accent, text: ink },
           success: { fill: goodSoft, stroke: good, text: ink },
@@ -186,6 +208,167 @@ function namespaceSvgIds(svg, id) {
     .replace(/\bid="vnm-([^"]+)"/g, `id="${prefix}$1"`)
     .replace(/url\(#vnm-([^)]+)\)/g, `url(#${prefix}$1)`)
     .replace(/\b((?:xlink:)?href)="#vnm-([^"]+)"/g, `$1="#${prefix}$2"`);
+}
+
+function svgDimensions(svg) {
+  const vb = /viewBox="\s*-?[\d.]+\s+-?[\d.]+\s+([\d.]+)\s+([\d.]+)/.exec(svg);
+  if (vb) return { width: parseFloat(vb[1]), height: parseFloat(vb[2]) };
+  const w = /\bwidth="([\d.]+)/.exec(svg);
+  const h = /\bheight="([\d.]+)/.exec(svg);
+  return { width: w ? parseFloat(w[1]) : 640, height: h ? parseFloat(h[1]) : 360 };
+}
+
+function triggerSvgDownload(svgString, bg, name) {
+  let out = String(svgString || "");
+  if (!/xmlns=/.test(out)) out = out.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+  if (bg && !/<rect[^>]*width="100%"[^>]*height="100%"/.test(out)) {
+    out = out.replace(/(<svg\b[^>]*>)/, `$1<rect width="100%" height="100%" fill="${bg}"/>`);
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([out], { type: "image/svg+xml" }));
+  a.download = String(name || "diagram").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".svg";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+// Add an SVG download button to seqRuntime / fallback toolbars so every diagram has consistent export.
+function appendSvgButton(root, getSvg, bg, name) {
+  const toolbar = root.querySelector(".vnm-toolbar");
+  if (!toolbar || toolbar.querySelector(".vnm-export-btn")) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "SVG";
+  btn.title = "Save as SVG";
+  btn.className = "vnm-export-btn";
+  btn.setAttribute(
+    "style",
+    "height:28px;padding:0 9px;border:1px solid var(--vnm-surface-stroke);border-radius:6px;background:var(--vnm-surface);color:var(--vnm-text);cursor:pointer;font-size:12px;font-weight:600;line-height:1;",
+  );
+  btn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const s = getSvg();
+    if (s) triggerSvgDownload(s, bg, name);
+  });
+  toolbar.appendChild(btn);
+}
+
+// Interactive pan/zoom canvas for Mermaid fallback SVGs (ER, gitGraph, quadrant, sequence with Note/alt, …)
+// mirroring VNM's seqRuntime DOM structure (.vnm-viewport, .vnm-world, .vnm-toolbar) for uniform UX.
+function mountFallbackCanvas(root, svg, theme, name, fitPadding) {
+  const size = svgDimensions(svg);
+  const contentW = Math.max(1, size.width);
+  const contentH = Math.max(1, size.height);
+  const pad = Number.isFinite(fitPadding) ? fitPadding : (theme.tokens.spacing.fitPadding || 32);
+  let tx = 0, ty = 0, scale = 1, mode = "none", startX = 0, startY = 0, startTx = 0, startTy = 0;
+
+  root.classList.add("vnm-root");
+  if (getComputedStyle(root).position === "static") root.style.position = "relative";
+  const viewport = document.createElement("div");
+  viewport.className = "vnm-viewport";
+  viewport.setAttribute(
+    "style",
+    "position:absolute;inset:0;overflow:hidden;background:var(--vnm-bg);cursor:grab;touch-action:none;user-select:none;font-family:var(--vnm-font);" + theme.cssVars(),
+  );
+  root.appendChild(viewport);
+
+  const world = document.createElement("div");
+  world.className = "vnm-world";
+  world.setAttribute("style", "position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;");
+  world.innerHTML = svg;
+  const innerSvg = world.querySelector("svg");
+  if (innerSvg) {
+    innerSvg.setAttribute("width", String(contentW));
+    innerSvg.setAttribute("height", String(contentH));
+    innerSvg.style.maxWidth = "none";
+    innerSvg.style.display = "block";
+  }
+  viewport.appendChild(world);
+
+  const clampScale = (v) => Math.max(0.2, Math.min(4, v));
+  const applyTransform = () => { world.style.transform = `translate(${tx}px,${ty}px) scale(${scale})`; };
+  const fit = () => {
+    const vw = viewport.clientWidth || 800;
+    const vh = viewport.clientHeight || 400;
+    scale = clampScale(Math.min(1, (vw - pad * 2) / contentW, (vh - pad * 2) / contentH));
+    tx = (vw - contentW * scale) / 2;
+    ty = (vh - contentH * scale) / 2;
+    applyTransform();
+  };
+  const zoomAt = (cx, cy, next) => {
+    const wx = (cx - tx) / scale, wy = (cy - ty) / scale;
+    scale = clampScale(next);
+    tx = cx - wx * scale;
+    ty = cy - wy * scale;
+    applyTransform();
+  };
+  const zoomBy = (factor) => zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, scale * factor);
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "vnm-toolbar";
+  toolbar.setAttribute("style", "position:absolute;left:12px;top:12px;display:flex;gap:6px;");
+  const mkBtn = (label, title, on) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = label;
+    btn.title = title;
+    btn.setAttribute("style", "width:28px;height:28px;border:1px solid var(--vnm-surface-stroke);border-radius:6px;background:var(--vnm-surface);color:var(--vnm-text);cursor:pointer;font-size:15px;line-height:1;");
+    btn.addEventListener("click", (ev) => { ev.stopPropagation(); on(); });
+    toolbar.appendChild(btn);
+  };
+  mkBtn("\u2922", "Fit to view", fit);
+  mkBtn("+", "Zoom in", () => zoomBy(1.2));
+  mkBtn("\u2212", "Zoom out", () => zoomBy(1 / 1.2));
+  viewport.appendChild(toolbar);
+  appendSvgButton(root, () => svg, theme.tokens.colors.background, name);
+
+  const onDown = (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest(".vnm-toolbar")) return;
+    mode = "pan"; startX = ev.clientX; startY = ev.clientY; startTx = tx; startTy = ty;
+    viewport.style.cursor = "grabbing";
+    try { viewport.setPointerCapture(ev.pointerId); } catch {}
+  };
+  const onMove = (ev) => {
+    if (mode !== "pan") return;
+    tx = startTx + (ev.clientX - startX);
+    ty = startTy + (ev.clientY - startY);
+    applyTransform();
+  };
+  const onUp = (ev) => {
+    viewport.style.cursor = "grab";
+    try { viewport.releasePointerCapture(ev.pointerId); } catch {}
+    mode = "none";
+  };
+  const onWheel = (ev) => {
+    ev.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    zoomAt(ev.clientX - rect.left, ev.clientY - rect.top, scale * (ev.deltaY < 0 ? 1.1 : 1 / 1.1));
+  };
+  viewport.addEventListener("pointerdown", onDown);
+  viewport.addEventListener("pointermove", onMove);
+  viewport.addEventListener("pointerup", onUp);
+  viewport.addEventListener("wheel", onWheel, { passive: false });
+
+  if (viewport.clientWidth === 0) requestAnimationFrame(fit);
+  else fit();
+
+  return {
+    width: contentW,
+    height: contentH,
+    fit,
+    zoomIn: () => zoomBy(1.2),
+    zoomOut: () => zoomBy(1 / 1.2),
+    resetLayout: fit,
+    svg: () => svg,
+    destroy() {
+      viewport.removeEventListener("pointerdown", onDown);
+      viewport.removeEventListener("pointermove", onMove);
+      viewport.removeEventListener("pointerup", onUp);
+      viewport.removeEventListener("wheel", onWheel);
+      viewport.remove();
+    },
+  };
 }
 
 function failure(error) {
@@ -317,6 +500,112 @@ export function render(source, opts = {}) {
       const svg = await renderFallback(text, opts, theme, id);
       return { svg, type: c.detected || c.type };
     } catch (e) {
+      throw failure(e);
+    }
+  });
+}
+
+export function mount(el, source, opts = {}) {
+  return serial(async () => {
+    const text = String(source);
+    const id = ++seq;
+    const theme = buildTheme(opts);
+    const style = resolveRenderStyle(opts);
+    const bridges = typeof opts.bridges === "boolean" ? opts.bridges : undefined;
+    const minimap = opts.minimap !== false;
+    const fitPadding = Number.isFinite(opts.fitPadding) ? opts.fitPadding : undefined;
+    const mountOpts = { theme, style, bridges, persist: false, minimap, ...(fitPadding != null ? { fitPadding } : {}) };
+    const c = await classify(text);
+
+    el.innerHTML = "";
+    try {
+      if (c.renderer === "flowchart") {
+        const parsed = validateFlowchart(text);
+        const positioned = layoutFlowchart(parsed, { theme, bridges });
+        const handle = mountVnm(el, text, mountOpts);
+        return {
+          type: "flowchart",
+          interactive: true,
+          width: positioned.bounds.width,
+          height: positioned.bounds.height,
+          fit: () => handle.fit(),
+          zoomIn: () => handle.zoomIn(),
+          zoomOut: () => handle.zoomOut(),
+          resetLayout: () => handle.resetLayout(),
+          svg: () => handle.toSvgString(),
+          destroy: () => handle.destroy(),
+        };
+      }
+
+      if (c.renderer === "sequence" && !sequenceNeedsFallback(text)) {
+        const model = await readSequenceModel(text);
+        const layout = layoutSequence(model, { theme });
+        const handle = mountSequence(el, layout, theme, { style, minimap, ...(fitPadding != null ? { fitPadding } : {}) });
+        const innerSvg = el.querySelector(".vnm-world svg");
+        if (innerSvg) innerSvg.outerHTML = namespaceSvgIds(innerSvg.outerHTML, id);
+        const getSvg = () => renderSequenceSvg(layout, theme, "transparent", style);
+        appendSvgButton(el, getSvg, theme.tokens.colors.background, opts.name);
+        return {
+          type: "sequence",
+          interactive: true,
+          width: layout.bounds.width,
+          height: layout.bounds.height,
+          fit: () => handle.fit(),
+          zoomIn: () => handle.zoomIn(),
+          zoomOut: () => handle.zoomOut(),
+          resetLayout: () => handle.fit(),
+          svg: getSvg,
+          destroy: () => handle.destroy(),
+        };
+      }
+
+      if (c.renderer === "class" && !classNeedsFallback(text)) {
+        const model = await readClassModel(text);
+        const layout = layoutClass(model, { theme, bridges });
+        expandLabelBounds(layout.model, theme);
+        const handle = mountClass(el, layout, theme, { style, bridges, persist: false, minimap, ...(fitPadding != null ? { fitPadding } : {}) });
+        return {
+          type: "class",
+          interactive: true,
+          width: layout.model.bounds.width,
+          height: layout.model.bounds.height,
+          fit: () => handle.fit(),
+          zoomIn: () => handle.zoomIn(),
+          zoomOut: () => handle.zoomOut(),
+          resetLayout: () => handle.resetLayout(),
+          svg: () => handle.toSvgString(),
+          destroy: () => handle.destroy(),
+        };
+      }
+
+      if (c.renderer === "state" && !stateNeedsFallback(text)) {
+        const model = await readStateModel(text);
+        const layout = layoutState(model, { theme, bridges });
+        expandLabelBounds(layout.model, theme);
+        const handle = mountState(el, layout, theme, { style, bridges, persist: false, minimap, ...(fitPadding != null ? { fitPadding } : {}) });
+        return {
+          type: "state",
+          interactive: true,
+          width: layout.model.bounds.width,
+          height: layout.model.bounds.height,
+          fit: () => handle.fit(),
+          zoomIn: () => handle.zoomIn(),
+          zoomOut: () => handle.zoomOut(),
+          resetLayout: () => handle.resetLayout(),
+          svg: () => handle.toSvgString(),
+          destroy: () => handle.destroy(),
+        };
+      }
+
+      const svg = await renderFallback(text, opts, theme, id);
+      const canvas = mountFallbackCanvas(el, svg, theme, opts.name, fitPadding);
+      return {
+        type: c.detected || c.type,
+        interactive: true,
+        ...canvas,
+      };
+    } catch (e) {
+      el.innerHTML = "";
       throw failure(e);
     }
   });

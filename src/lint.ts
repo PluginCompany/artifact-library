@@ -43,9 +43,9 @@ const contentChecks = () => {
   };
   const VISUAL = 'table, svg, img, picture, video, canvas, figure, pre, [data-flow], [data-chart], [data-diagram], .mermaid, .kit-diagram, [data-gallery], [data-diff], .kit-gallery, .kit-diff-set, .chart, .chart-card, .ba, .delta, .stats, .steps, .timeline, .flow, .cards, details, [role="radiogroup"], .grid, .cols-2, .cols-3, .cols-4, .auto-grid';
   const isVisual = (el: Element) => el.matches(VISUAL) || ((el.matches('ul, ol')) && el.querySelectorAll(':scope > li').length >= 3);
-  // Text drawn inside an SVG (Mermaid puts node labels in <foreignObject><p>) is part of the drawing, not prose, and an
-  // SVG inside a diagram, another SVG or a button (an icon) is part of that thing: count the outer one only.
-  const drawn = (el: Element) => Boolean(el.parentElement?.closest('svg'));
+  // Text drawn inside an SVG (Mermaid puts node labels in <foreignObject><p>) or inside very-nice-mermaid's
+  // interactive canvas (.vnm-root) is part of the drawing, not prose; an SVG/button inside a diagram is part of it.
+  const drawn = (el: Element) => Boolean(el.parentElement?.closest('svg, .vnm-root'));
   const part = (el: Element) => Boolean(el.parentElement?.closest('svg, button, [data-diagram], .kit-diagram, .mermaid'));
 
   if (!document.title.trim()) findings.push({ severity: 'error', check: 'missing-title', message: 'The page has no <title>. Give it a name of a few words.' });

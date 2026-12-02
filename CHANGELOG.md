@@ -4,6 +4,12 @@ All notable changes to Artifact Library. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-02
+
+### Changed
+- **Interactive `very-nice-mermaid` canvas by default.** Every `[data-diagram]` now mounts `very-nice-mermaid`'s interactive runtime directly (`mount()` in `/_artifact/libs/diagram.js`, with `persist: false` so layout tweaks stay session-only): drag and resize nodes with live edge re-routing, adjust edge attachment points, drag subgraph groups, pan and zoom smoothly, navigate with the minimap, reset layout (`⟲` / `R`), and export SVG or PNG. Sequence and fallback Mermaid diagrams (`erDiagram`, `gitGraph`, `quadrantChart`, `Note`/`alt` sequences, etc.) mount in a matching interactive pan/zoom canvas with SVG export.
+- **Desktop and mobile scroll safety.** Inline on desktop, plain mouse-wheel scrolls the page normally while `Ctrl`/`⌘` + wheel (and any wheel in full screen) zooms at the cursor. On touch devices, inline swipes scroll the page (`touch-action: pan-y`) until the reader taps **Interact** (or opens Full screen), which unlocks touch node dragging, panning, resizing, and 2-finger pinch-to-zoom; the minimap and text export buttons stay hidden inline on narrow phones so toolbars never overlap.
+
 ## [0.16.0] - 2026-12-02
 
 ### Changed

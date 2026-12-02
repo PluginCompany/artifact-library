@@ -79,7 +79,7 @@ For common jobs there is a polished reference on the server that agents copy and
 
 ```bash
 docker run -d --name artifacts -p 3000:3000 -v artifact-data:/data \
-  -e PUBLIC_BASE_URL=http://localhost:3000 ghcr.io/plugincompany/artifact-library:0.16.0
+  -e PUBLIC_BASE_URL=http://localhost:3000 ghcr.io/plugincompany/artifact-library:0.16.1
 ```
 
 **2. Install the CLI** — standalone binaries, no Node.js needed
@@ -218,7 +218,7 @@ The kit turns plain markup into the parts agents need most, so a page made from 
 |---|---|
 | `[data-questions]` | Decisions as option cards with trade-offs and a recommended default, on their own page or inside a plan or review; the agent can reply on each question |
 | `[data-steps]` | A shared checklist with progress, owners, due dates and a note per step; the agent can reply on each step |
-| `[data-diagram]`, `pre.mermaid` | Mermaid diagrams rendered with `very-nice-mermaid` (semantic roles, arch theme, sketch mode) |
+| `[data-diagram]`, `pre.mermaid` | Interactive Mermaid diagrams powered by `very-nice-mermaid` (drag/resize nodes, pan, zoom, minimap, semantic roles, arch theme, sketch mode, SVG/PNG export) |
 | `[data-diff]`, `pre[data-lang]` | Code diffs and syntax colouring (`data-numbers`, `data-lines`) |
 | `[data-gallery]`, `img[data-lightbox]`, `img[data-src]` | Galleries in six layouts with notes on the image, a full-size viewer, lazy images |
 | `img[data-annotate]` | Readers' marks on a screenshot, shown on the page |

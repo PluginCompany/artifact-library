@@ -185,7 +185,7 @@ Layouts: `grid`, `masonry`, `strip`, `sidebar` (a numbered walkthrough), `annota
   - **State and class diagrams:** flat state machines (`[*]` + states + transitions) and class diagrams without `namespace`/`note` get the native renderer; nested `state { … }` or `note` automatically route to the Mermaid fallback.
   - **Scope and accessibility:** keep one idea per diagram (about 15 nodes at most); split a bigger picture into several, each with `data-caption`. Optional `accTitle:` and `accDescr:` lines populate SVG `<title>`/`<desc>`.
 
-The kit colours diagrams from the page's tokens, redraws them on theme/style changes and gives readers zoom, full screen, source view and SVG download. A syntax error shows in place with its line and logs a console error, so `artifact lint` reports it.
+The kit colours diagrams from the page's tokens, redraws them on theme/style changes and mounts `very-nice-mermaid`'s interactive canvas by default: readers drag and resize nodes with live edge re-routing, pan and zoom (toolbar, `Ctrl` + wheel, or **Interact** / pinch-to-zoom on touch screens), jump with the minimap, reset layout, open full screen, copy source and export SVG or PNG. A syntax error shows in place with its line and logs a console error, so `artifact lint` reports it.
 
 ```html
 <div data-diagram data-theme="arch" data-caption="A reader's note reaches the agent without a new version.">
