@@ -69,6 +69,24 @@ function stripComments(source) {
     .filter(Boolean);
 }
 
+// very-nice-mermaid's flowchart parser splits labels on <br/> and real newlines, but leaves literal \n
+// inside Mermaid labels verbatim. Normalize \n → <br/> inside quoted and bracketed labels so standard
+// Mermaid syntax ("Line 1\nLine 2" or [Line 1\nLine 2]) renders multi-line automatically.
+function replaceEscapedNewlines(s) {
+  return s.split("\\\\").map((part) => part.replace(/\\n/g, "<br/>")).join("\\\\");
+}
+function normalizeFlowchartNewlines(source) {
+  return String(source)
+    .split(/\r\n|\r|\n/)
+    .map((line) => {
+      if (!line.includes("\\n") || /^\s*(?:%%|click\b|style\b|classDef\b|linkStyle\b)/i.test(line)) return line;
+      let out = line.replace(/"((?:[^"\\]|\\.)*)"/g, (m) => replaceEscapedNewlines(m));
+      out = out.replace(/(\[[^\]\n]*\\n[^\]\n]*\]|\([^)\n]*\\n[^)\n]*\)|\{[^}\n]*\\n[^}\n]*\}|\|[^|\n]*\\n[^|\n]*\|)/g, (m) => replaceEscapedNewlines(m));
+      return out;
+    })
+    .join("\n");
+}
+
 // Native sequence/state/class readers parse Mermaid's SVG into a simplified model and omit
 // control-flow boxes, notes, namespaces and nested states. Route those to the Mermaid fallback
 // so no authored content is silently dropped.
@@ -442,7 +460,7 @@ export function parse(source) {
     const c = await classify(text);
     if (c.renderer === "flowchart") {
       try {
-        validateFlowchart(text);
+        validateFlowchart(normalizeFlowchartNewlines(text));
         return { type: "flowchart" };
       } catch (e) {
         throw failure(e);
@@ -469,8 +487,9 @@ export function render(source, opts = {}) {
 
     try {
       if (c.renderer === "flowchart") {
-        validateFlowchart(text);
-        const svg = renderSvg(text, { theme, background: "transparent", style, bridges });
+        const flow = normalizeFlowchartNewlines(text);
+        validateFlowchart(flow);
+        const svg = renderSvg(flow, { theme, background: "transparent", style, bridges });
         return { svg: namespaceSvgIds(svg, id), type: "flowchart" };
       }
 
@@ -520,9 +539,10 @@ export function mount(el, source, opts = {}) {
     el.innerHTML = "";
     try {
       if (c.renderer === "flowchart") {
-        const parsed = validateFlowchart(text);
+        const flow = normalizeFlowchartNewlines(text);
+        const parsed = validateFlowchart(flow);
         const positioned = layoutFlowchart(parsed, { theme, bridges });
-        const handle = mountVnm(el, text, mountOpts);
+        const handle = mountVnm(el, flow, mountOpts);
         return {
           type: "flowchart",
           interactive: true,

@@ -4,6 +4,11 @@ All notable changes to Artifact Library. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-02
+
+### Fixed
+- **Multi-line `\n` labels in Mermaid flowcharts.** `/_artifact/libs/diagram.js` now normalizes literal `\n` inside quoted and bracketed flowchart labels to `<br/>` before passing the DSL to `very-nice-mermaid`, so both `\n` and `<br/>` break lines properly across all new and already-published artifacts without needing republishing.
+
 ## [0.17.1] - 2026-12-02
 
 ### Fixed

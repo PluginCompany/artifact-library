@@ -16,6 +16,7 @@ test('diagram adapter renders flowcharts natively, namespaces SVG IDs, supports 
   const first = await render('flowchart LR\n  Web([Browser]):::frontend --> API[Server]:::backend', { dark: false });
   const second = await render('flowchart LR\n  API[Server]:::backend -- "cache lookup" --> DB[(Redis)]:::database', { dark: true, theme: 'arch' });
   const sketch = await render('flowchart LR\n  A[Draft] --> B([Ship])', { dark: false, look: 'sketch' });
+  const multiline = await render('flowchart LR\n  A["Primary Feeds\\n(EDGAR · FMP)"]:::external --> B[Scrub\\nDedup]:::security', { dark: false });
 
   assert.equal(first.type, 'flowchart');
   assert.match(first.svg, /^<svg\b/);
@@ -23,6 +24,11 @@ test('diagram adapter renders flowcharts natively, namespaces SVG IDs, supports 
   assert.match(second.svg, /cache/); // arch semantic edge legend / label
   assert.equal(sketch.type, 'flowchart');
   assert.match(sketch.svg, /Kalam/); // embedded sketch font
+  assert.ok(!multiline.svg.includes('\\n'), 'Literal \\n leaked into rendered flowchart SVG');
+  assert.match(multiline.svg, /<text[^>]*>Primary Feeds<\/text>/);
+  assert.match(multiline.svg, /<text[^>]*>\(EDGAR · FMP\)<\/text>/);
+  assert.match(multiline.svg, /<text[^>]*>Scrub<\/text>/);
+  assert.match(multiline.svg, /<text[^>]*>Dedup<\/text>/);
 
   // Each render must produce distinct <defs> IDs so multiple diagrams on one page never collide.
   const idsOf = (svg: string) => [...svg.matchAll(/\bid="(vnm-[^"]+)"/g)].map(m => m[1]);
