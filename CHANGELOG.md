@@ -4,6 +4,12 @@ All notable changes to Artifact Library. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-02
+
+### Fixed
+- **Centered wide/full breakouts without left shift.** Replaced coupled `50vw` / hardcoded `760px` breakout margins in `kit.css` with a single `--wrap-wide` token (default `1520px`) and symmetric `margin-inline: calc((100% - var(--bw)) / 2)` centering, so wide breakouts stay perfectly centered relative to `.wrap` even with classic scrollbars, `scrollbar-gutter: stable`, or custom `--wrap-wide` overrides.
+- **No double-widening inside `.wrap.wide` / `.wrap.full`.** Guarded breakout selectors with `:not(.wide):not(.full)` so placing `data-width="wide"` on a child inside an already-wide `.wrap.wide` section stays flush with the section heading instead of breaking out asymmetrically. Updated `SKILL.md`, `writing.md`, `building-artifacts.md`, `agent-guide` and `kit.html` to clarify using either `.wrap.wide` or `data-width="wide"` and customizing `--wrap-wide`.
+
 ## [0.17.0] - 2026-12-02
 
 ### Added

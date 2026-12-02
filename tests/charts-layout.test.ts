@@ -170,6 +170,33 @@ test('Apache ECharts, built-in SVG charts, rich Kit.questions/Kit.risks and wide
     assert.equal(await page.locator('#ec-chart canvas').count(), 1);
     assert.deepEqual(errors, [], `Unexpected page errors: ${errors.join('; ')}`);
 
+    // Wide breakout centering at 1920px: symmetric even with custom --wrap-wide and scrollbar-gutter,
+    // and data-width="wide" inside an already-wide .wrap.wide section stays flush with its heading.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.waitForTimeout(100);
+    const alignment = await page.evaluate(() => {
+      document.documentElement.style.scrollbarGutter = 'stable';
+      document.documentElement.style.setProperty('--wrap-wide', '1380px');
+      const body = document.body.getBoundingClientRect();
+      const tw = document.querySelector('#wide-sec .table-wrap') as HTMLElement;
+      const r1 = tw.getBoundingClientRect();
+      const diffBreakout = Math.abs((r1.left - body.left) - (body.right - r1.right));
+      // Now make the section itself .wrap.wide and verify the direct child stays flush with the section heading.
+      const sec = document.querySelector('#wide-sec') as HTMLElement;
+      sec.classList.add('wide');
+      const h2 = sec.querySelector('h2') as HTMLElement;
+      const r2 = tw.getBoundingClientRect();
+      const rh = h2.getBoundingClientRect();
+      return {
+        diffBreakout,
+        flushLeftDiff: Math.abs(r2.left - rh.left),
+        flushCenterDiff: Math.abs((r2.left - body.left) - (body.right - r2.right)),
+      };
+    });
+    assert.ok(alignment.diffBreakout <= 2, `Wide breakout was not symmetrically centered: ${JSON.stringify(alignment)}`);
+    assert.ok(alignment.flushLeftDiff <= 2, `data-width="wide" inside .wrap.wide shifted away from heading: ${JSON.stringify(alignment)}`);
+    assert.ok(alignment.flushCenterDiff <= 2, `.wrap.wide table was not centered: ${JSON.stringify(alignment)}`);
+
     // Mobile 390px: zero horizontal page overflow even with data-width="wide".
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(150);

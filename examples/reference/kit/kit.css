@@ -45,7 +45,7 @@
   --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
   --body:"Noto Sans","Segoe UI",system-ui,sans-serif;
   --mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
-  --bar:60px; --radius:14px; --radius-lg:18px; --measure:72ch;
+  --bar:60px; --radius:14px; --radius-lg:18px; --measure:72ch; --wrap-wide:1520px;
   --ease:cubic-bezier(.2,.7,.2,1);
   /* Signature styling, as tokens so a theme (kit/themes/) can restyle every page:
      heavy display weight, dashed "stitch" rules, small mono uppercase labels,
@@ -140,11 +140,11 @@ li+li{margin-top:.25em}
 /* 3. Layout ---------------------------------------------------------------- */
 .wrap{max-width:1240px;margin:0 auto;padding-inline:clamp(16px,4vw,44px)}
 .wrap.narrow{max-width:920px}
-.wrap.wide,.wrap[data-width="wide"]{max-width:1520px}
+.wrap.wide,.wrap[data-width="wide"]{max-width:var(--wrap-wide,1520px)}
 .wrap.full,.wrap[data-width="full"]{max-width:none;padding-inline:clamp(16px,2.5vw,36px)}
 @media (min-width:900px){
-  .wrap>:is([data-width="wide"],.wide){width:min(1520px,calc(100vw - clamp(32px,5vw,72px)));max-width:none;margin-inline:calc(50% - min(760px,calc(50vw - clamp(16px,2.5vw,36px))))}
-  .wrap>:is([data-width="full"],.full){width:calc(100vw - clamp(32px,5vw,72px));max-width:none;margin-inline:calc(50% - calc(50vw - clamp(16px,2.5vw,36px)))}
+  .wrap:not(.wide):not(.full):not([data-width="wide"]):not([data-width="full"])>:is([data-width="wide"],.wide){--bw:min(calc(var(--wrap-wide,1520px) - 2*clamp(16px,4vw,44px)),calc(100vw - clamp(48px,5vw,88px)));width:var(--bw);max-width:none;margin-inline:calc((100% - var(--bw))/2)}
+  .wrap:not(.full):not([data-width="full"])>:is([data-width="full"],.full){--bw:calc(100vw - clamp(48px,5vw,88px));width:var(--bw);max-width:none;margin-inline:calc((100% - var(--bw))/2)}
 }
 .section{padding-block:clamp(28px,4vw,48px)}
 .section-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px 24px;margin-bottom:20px}

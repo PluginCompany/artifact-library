@@ -129,8 +129,8 @@ Several lanes: `{"rows": [{"label": "Publishing", "steps": [...]}, {"label": "Se
 
 **Comparison & wide containers** — same criteria per row, the recommendation marked. Whenever a table has 4+ columns or prose cells, or a Mermaid diagram is wide, break it out of the default `1240px` column so desktop readers never hit a horizontal scrollbar (`artifact lint` warns `table-scrolls-desktop`):
 
-- Widen a whole section: `<section class="wrap wide section">` (`1520px`) or `<section class="wrap full section">` (full viewport width with comfortable side margins).
-- Or break out a single block inside a normal `.wrap`: add `data-width="wide"` or `data-width="full"` on `.table-wrap`, `[data-diagram]` or `.chart-card` (stays inside the viewport on phones).
+- Widen a whole section: `<section class="wrap wide section">` (`--wrap-wide`, default `1520px`) or `<section class="wrap full section">` (full viewport width with comfortable side margins).
+- Or break out a single direct child inside a normal `.wrap`: add `data-width="wide"` or `data-width="full"` on `.table-wrap`, `[data-diagram]` or `.chart-card` (stays inside the viewport on phones). Use one or the other — don't combine `.wrap.wide` with `data-width="wide"`, and if you want a custom wide measure set `:root { --wrap-wide: 1380px }` instead of overriding breakout `width`.
 - **Use bullet lists (`<ul><li>`) and line breaks (`<br>`) inside table cells** whenever a cell lists multiple pros/cons, credentials, endpoints or trade-offs — `kit.css` styles lists inside `.table td` with compact spacing. Put `.nowrap` on short codes/metrics (`<td class="nowrap">`). Note: if you build table rows in `app.js`, never pass a multi-item string directly into `esc()` if you want bullets — store an array in `data.js` and map it to `<ul><li>${esc(item)}</li></ul>` (or use `Kit.risks`, which turns arrays, `- ` bullet lines and `\n` into clean HTML automatically).
 
 ```html
