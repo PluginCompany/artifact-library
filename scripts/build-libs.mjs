@@ -1,9 +1,9 @@
 // Builds ./libs/dist: the shared browser libraries the server serves at /_artifact/libs/ (see src/libs.ts).
 // Sources are the small adapters in libs/src/ — the only interface kit.js uses — bundled with esbuild:
-//   diagram.js    very-nice-mermaid (+ lazy mermaid) Kit.diagram, [data-diagram]
-//   chart.js      Apache ECharts                     Kit.chart.echarts, [data-chart]
-//   highlight.js  Shiki (JavaScript regex engine)    pre[data-lang], diffs
-//   d3.js         d3                                 Kit.libs.load("d3")
+//   diagram.js    Mermaid + lazy @mermaid-js/layout-elk  Kit.diagram, [data-diagram]
+//   chart.js      Apache ECharts                         Kit.chart.echarts, [data-chart]
+//   highlight.js  Shiki (JavaScript regex engine)        pre[data-lang], diffs
+//   d3.js         d3                                     Kit.libs.load("d3")
 // Entry files keep their names (pages ask for them); everything else is a content-hashed chunk under
 // chunks/, so diagram types and grammars load only when a page uses them. libs/dist/manifest.json
 // lists versions; LICENSES.txt carries the licence of every package that ended up in the bundle.
@@ -16,7 +16,8 @@ const root = path.resolve(new URL('..', import.meta.url).pathname);
 const out = path.join(root, 'libs/dist');
 const entries = ['diagram', 'chart', 'highlight', 'd3'];
 const version = async name => JSON.parse(await readFile(path.join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
-const vnmVersion = await version('very-nice-mermaid');
+const mermaidVersion = await version('mermaid');
+const elkVersion = await version('@mermaid-js/layout-elk');
 const echartsVersion = await version('echarts');
 
 await rm(out, { recursive: true, force: true });
@@ -35,11 +36,9 @@ const result = await build({
   chunkNames: 'chunks/[name]-[hash]',
   metafile: true,
   logLevel: 'warning',
-  // Node-only lazy branches inside very-nice-mermaid (guarded by inNodeRuntime()); never reached in browsers.
-  external: ['jsdom', '@resvg/resvg-js', 'commander'],
   define: {
     'process.env.NODE_ENV': '"production"',
-    '__VNM_VERSION__': JSON.stringify(vnmVersion),
+    '__MERMAID_VERSION__': JSON.stringify(mermaidVersion),
     '__ECHARTS_VERSION__': JSON.stringify(echartsVersion),
   },
 });
@@ -64,7 +63,7 @@ await writeFile(path.join(out, 'LICENSES.txt'), 'Third-party software bundled in
 const manifest = {
   built: new Date().toISOString(),
   libs: {
-    diagram: { file: 'diagram.js', veryNiceMermaid: vnmVersion, mermaid: packages.get('mermaid')?.version ?? 'unknown' },
+    diagram: { file: 'diagram.js', mermaid: mermaidVersion, layoutElk: elkVersion },
     chart: { file: 'chart.js', echarts: echartsVersion },
     highlight: { file: 'highlight.js', shiki: await version('shiki') },
     d3: { file: 'd3.js', d3: await version('d3') },

@@ -163,7 +163,7 @@ program.command('preview').description('Server-side preview tools').command('ref
   .action(async (slug,_options,command)=>{const api=await client(command);await api.info(slug);output(await api.request(`/api/v1/artifacts/${slug}/preview`,{method:'POST'}),command);});
 program.command('lint').argument('<slug>').description('Render an artifact on the server and report layout, navigation and readability problems (exit 3 on errors)')
   .option('--version <version>', 'Version to check (default: latest)').option('--width <px>', 'Viewport width to render (repeatable; default 1440 and 390)', (v: string, a: string[]) => [...a, v], [])
-  .option('--screenshots <directory>', 'Save full-page screenshots (each width, plus dark mode at the narrowest) to this folder')
+  .option('--screenshots <directory>', 'Save full-page screenshots (each width, dark mode at narrowest, plus per-section crops on tall pages) to this folder')
   .action(async (slug, options, command) => {
     const api = await client(command);
     const body = { version: options.version !== undefined ? Number(options.version) : undefined, widths: options.width.length ? options.width.map(Number) : undefined, screenshots: Boolean(options.screenshots) };
@@ -172,7 +172,8 @@ program.command('lint').argument('<slug>').description('Render an artifact on th
     if (options.screenshots && result.screenshots) {
       await mkdir(options.screenshots, { recursive: true });
       for (const shot of result.screenshots) {
-        const file = path.join(options.screenshots, `${result.slug}-v${result.version}-${shot.width}-${shot.theme}.jpg`);
+        const suffix = shot.section ? `-${shot.section}` : '';
+        const file = path.join(options.screenshots, `${result.slug}-v${result.version}-${shot.width}-${shot.theme}${suffix}.jpg`);
         await writeFile(file, Buffer.from(shot.data, 'base64')); saved.push(file);
       }
     }

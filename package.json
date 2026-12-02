@@ -1,6 +1,6 @@
 {
   "name": "@plugincompany/artifact-library",
-  "version": "0.17.2",
+  "version": "0.18.0",
   "description": "Self-hosted library for HTML artifacts made by people and AI agents: stable links, immutable versions, server-side previews and on-page feedback agents can read.",
   "keywords": [
     "artifacts",
@@ -72,6 +72,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@mermaid-js/layout-elk": "^1.0.2",
     "@types/diff": "^7.0.2",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^22.18.0",
@@ -79,9 +80,9 @@
     "d3": "^7.9.2",
     "echarts": "^6.1.0",
     "esbuild": "^0.28.2",
+    "mermaid": "^12.4.1",
     "shiki": "^4.6.0",
     "tsx": "^4.20.5",
-    "typescript": "^5.9.2",
-    "very-nice-mermaid": "^0.7.3"
+    "typescript": "^5.9.2"
   }
 }

@@ -16,7 +16,7 @@ export interface LintStats {
   words: number; chapters: number; paragraphs: number; longestParagraphWords: number; visuals: number;
   tables: number; images: number; diagrams: number; controls: number; navLinks: number;
 }
-export interface LintScreenshot { width: number; theme: 'light' | 'dark'; type: 'jpeg'; fullPage: boolean; height: number; data: string }
+export interface LintScreenshot { width: number; theme: 'light' | 'dark'; type: 'jpeg'; fullPage: boolean; height: number; section?: string; data: string }
 export interface LintResult { slug: string; version: number; widths: number[]; findings: Finding[]; stats: LintStats; screenshots?: LintScreenshot[] }
 export interface LintOptions { version?: number; widths?: number[]; screenshots?: boolean }
 
@@ -24,6 +24,10 @@ const DEFAULT_WIDTHS = [1440, 390];
 const MAX_WAITING = 3;
 const JOB_TIMEOUT = 90_000;
 const SHOT_MAX_HEIGHT = 12_000;
+const SECTION_MIN_DOC_HEIGHT = 1400;
+const SECTION_MAX_HEIGHT = 1450;
+const SECTION_SLICE_HEIGHT = 1100;
+const MAX_SECTION_SHOTS = 12;
 
 /** Runs inside the rendered page. Returns findings that depend on the content plus statistics. */
 const contentChecks = () => {
@@ -43,8 +47,8 @@ const contentChecks = () => {
   };
   const VISUAL = 'table, svg, img, picture, video, canvas, figure, pre, [data-flow], [data-chart], [data-diagram], .mermaid, .kit-diagram, [data-gallery], [data-diff], .kit-gallery, .kit-diff-set, .chart, .chart-card, .ba, .delta, .stats, .steps, .timeline, .flow, .cards, details, [role="radiogroup"], .grid, .cols-2, .cols-3, .cols-4, .auto-grid';
   const isVisual = (el: Element) => el.matches(VISUAL) || ((el.matches('ul, ol')) && el.querySelectorAll(':scope > li').length >= 3);
-  // Text drawn inside an SVG (Mermaid puts node labels in <foreignObject><p>) or inside very-nice-mermaid's
-  // interactive canvas (.vnm-root) is part of the drawing, not prose; an SVG/button inside a diagram is part of it.
+  // Text drawn inside an SVG (Mermaid puts node labels in <foreignObject><p>) or inside the interactive
+  // diagram canvas (.vnm-root) is part of the drawing, not prose; an SVG/button inside a diagram is part of it.
   const drawn = (el: Element) => Boolean(el.parentElement?.closest('svg, .vnm-root'));
   const part = (el: Element) => Boolean(el.parentElement?.closest('svg, button, [data-diagram], .kit-diagram, .mermaid'));
 
@@ -254,7 +258,10 @@ export class Linter {
           if (tbl) findings.push({ severity: 'warning', check: 'table-scrolls-desktop', width, message: `${tbl.count === 1 ? 'A table scrolls' : `${tbl.count} tables scroll`} sideways at ${width} px (${tbl.scrollWidth} px inside ${tbl.clientWidth} px): widen its section or block with .wrap.wide / .wrap.full (or data-width="wide"|"full"), put multi-point cells in <ul><li> lists, or trim columns.`, where: tbl.where, count: tbl.count });
         }
         if (!stats) { const result = await inPage(page, contentChecks); stats = result.stats; findings.push(...result.findings); }
-        if (screenshots) shots.push(await screenshot(page, width, 'light'));
+        if (screenshots) {
+          shots.push(await screenshot(page, width, 'light'));
+          if (width === ordered[0]) shots.push(...await sectionScreenshots(page, width, 'light'));
+        }
         if (screenshots && width === ordered[ordered.length - 1]) {
           await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(300);
           await waitForDiagrams(page, 2500);
@@ -318,4 +325,79 @@ async function screenshot(page: Page, width: number, theme: 'light' | 'dark'): P
   const height = Math.min(SHOT_MAX_HEIGHT, await page.evaluate(() => document.documentElement.scrollHeight));
   const buffer = await page.screenshot({ type: 'jpeg', quality: 70, fullPage: true, clip: { x: 0, y: 0, width, height }, animations: 'disabled', timeout: 20_000 });
   return { width, theme, type: 'jpeg', fullPage: true, height, data: buffer.toString('base64') };
+}
+
+/** Collects document geometry and top-level visible sections for readable cropped screenshots. */
+const measureSections = () => {
+  const docH = document.documentElement.scrollHeight;
+  const clientW = document.documentElement.clientWidth;
+  const shown = (el: Element) => {
+    if (!el.getClientRects().length) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  };
+  const candidates = Array.from(document.querySelectorAll('main > section, body > section, main > article[id], section[id]'))
+    .filter(el => shown(el) && el.getBoundingClientRect().height >= 120);
+  const selected = new Set(candidates);
+  const topLevel = candidates.filter(el => {
+    for (let p = el.parentElement; p; p = p.parentElement) if (selected.has(p)) return false;
+    return true;
+  });
+  const sections = topLevel.map(el => {
+    const r = el.getBoundingClientRect();
+    const heading = el.querySelector('h1, h2, h3')?.textContent?.trim() || '';
+    return { id: el.id || '', heading, y: r.top + window.scrollY, height: r.height };
+  }).sort((a, b) => a.y - b.y);
+  return { docH, clientW, sections };
+};
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const slugify = (text: string) =>
+  text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28).replace(/-+$/, '') || 'section';
+
+async function sectionScreenshots(page: Page, width: number, theme: 'light' | 'dark'): Promise<LintScreenshot[]> {
+  const { docH, clientW, sections } = await inPage(page, measureSections);
+  if (docH <= SECTION_MIN_DOC_HEIGHT) return [];
+  const docW = Math.min(width, clientW || width);
+  const regions: { label: string; y: number; height: number }[] = [];
+  if (sections.length >= 2) {
+    sections.forEach((sec, idx) => {
+      const slug = slugify(sec.id || sec.heading || 'section');
+      const startY = Math.max(0, Math.min(docH, sec.y));
+      const endY = Math.max(startY, Math.min(docH, sec.y + sec.height));
+      const h = endY - startY;
+      if (h < 1) return;
+      if (h <= SECTION_MAX_HEIGHT) {
+        regions.push({ label: `${pad2(idx + 1)}-${slug}`, y: startY, height: h });
+      } else {
+        let part = 1;
+        for (let y = startY; y < endY; y += SECTION_SLICE_HEIGHT, part++) {
+          regions.push({ label: `${pad2(idx + 1)}-${slug}-${part}`, y, height: Math.min(SECTION_SLICE_HEIGHT, endY - y) });
+        }
+      }
+    });
+  } else {
+    let part = 1;
+    for (let y = 0; y < docH; y += SECTION_SLICE_HEIGHT, part++) {
+      regions.push({ label: `part-${pad2(part)}`, y, height: Math.min(SECTION_SLICE_HEIGHT, docH - y) });
+    }
+  }
+  const shots: LintScreenshot[] = [];
+  const clipW = Math.max(1, Math.floor(docW));
+  for (const r of regions.slice(0, MAX_SECTION_SHOTS)) {
+    const clipY = Math.max(0, Math.floor(r.y));
+    const maxH = docH - clipY;
+    if (maxH < 1) continue;
+    const clipH = Math.max(1, Math.min(Math.ceil(r.height), maxH));
+    const buf = await page.screenshot({
+      type: 'jpeg',
+      quality: 78,
+      fullPage: true,
+      clip: { x: 0, y: clipY, width: clipW, height: clipH },
+      animations: 'disabled',
+      timeout: 20_000,
+    });
+    shots.push({ width, theme, type: 'jpeg', fullPage: false, height: clipH, section: r.label, data: buf.toString('base64') });
+  }
+  return shots;
 }

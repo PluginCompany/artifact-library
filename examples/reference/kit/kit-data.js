@@ -288,7 +288,13 @@
      Returns { acceptAll(), finish(), answers(), el } and fires kit:answers ({answered, total, answers, submitted}) on el. */
   const pad2 = (n) => String(n).padStart(2, "0");
   const qx = (s) => esc(s == null ? "" : s);
-  const qInline = (s) => qx(s).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  const qInline = (s) => {
+    const code = [];
+    const safe = qx(s).replace(/`([^`\n]+)`/g, (_, c) => `\x00${code.push(c) - 1}\x00`);
+    return safe
+      .replace(/\*\*((?:[^*\n]|\*(?!\*))+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\x00(\d+)\x00/g, (_, i) => `<code>${code[+i]}</code>`);
+  };
   function qDetailsHtml(items) {
     const entries = Array.isArray(items)
       ? items
@@ -339,7 +345,7 @@
     const items = (authored || []).map((u) => (typeof u === "string" ? { text: u } : u)).map((u) => ({ ...u, author: u.author || agent || "Agent", role: u.role || "agent", at: u.at || u.date }))
       .concat((liveItems || []).filter((i) => !i.resolved).map((i) => ({ text: i.text, author: i.author, role: i.role, at: i.createdAt, tone: i.tone })))
       .filter((u) => u.text).sort((a, b) => (a.at && b.at ? new Date(a.at) - new Date(b.at) : 0));
-    const card = (u) => `<div class="kit-q-update ${u.role === "agent" ? "agent" : "human"} ${qx(u.tone || "")}"><b>${qx(u.author || "Agent")}${u.at ? ` · ${qx(noteDay(u.at))}` : ""}</b><p>${qx(u.text)}</p></div>`;
+    const card = (u) => `<div class="kit-q-update ${u.role === "agent" ? "agent" : "human"} ${qx(u.tone || "")}"><b>${qx(u.author || "Agent")}${u.at ? ` · ${qx(noteDay(u.at))}` : ""}</b><p>${qInline(u.text)}</p></div>`;
     const shown = items.slice(-2), older = items.slice(0, -2);
     return (older.length ? `<details class="kit-q-older"><summary>${older.length} earlier note${older.length === 1 ? "" : "s"}</summary>${older.map(card).join("")}</details>` : "") + shown.map(card).join("");
   }
@@ -510,7 +516,7 @@
       const then = sec.querySelector(".kit-q-then span");
       if (then && q.options.some((o) => o.then)) {
         const o = choice ? optOf(q, choice) : q.recommended && optOf(q, q.recommended);
-        then.textContent = !o ? "Pick an option to see what happens next." : choice ? o.then || "" : `If you keep the default (${o.label.toLowerCase()}): ${o.then || ""}`;
+        then.innerHTML = !o ? "Pick an option to see what happens next." : choice ? qInline(o.then || "") : `If you keep the default (${qx(o.label.toLowerCase())}): ${qInline(o.then || "")}`;
         then.parentElement.classList.toggle("chosen", !!choice);
       }
       const who = sec.querySelector(".who");

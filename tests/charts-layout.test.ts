@@ -36,11 +36,12 @@ test('Apache ECharts, built-in SVG charts, rich Kit.questions/Kit.risks and wide
         { label: 'Why it’s a problem', items: ['p95 latency jumped to **4.2 s**', 'DB CPU hit `98%` during deploys'] },
         { label: 'What you’re deciding', text: 'Whether to share a Redis instance or persist snapshots on disk.' },
       ],
-      evidence: ['src/cache.ts:18-45', 'Measured 4.2 s p95 on staging under 50 concurrent requests with cold workers'],
+      evidence: ['src/cache.ts:18-45', 'Measured `4.2 s` p95 on **staging** under 50 concurrent requests with cold workers'],
+      updates: [{ text: 'Verified `redis:7` config in **staging**.' }],
       recommended: 'redis',
-      why: 'Shared Redis eliminates duplicate warmups across all workers immediately.',
+      why: 'Shared Redis eliminates duplicate warmups and lets workers **keep `td-*` streams** immediately.',
       options: [
-        { id: 'redis', label: 'Shared Redis', summary: 'One shared cache in `redis:7`.', pros: ['Instant sharing across workers'], cons: ['Extra container'], effort: 'S', then: 'Provision Redis and wire TTL.' },
+        { id: 'redis', label: 'Shared Redis', summary: 'One shared cache in `redis:7`.', pros: ['Instant sharing across workers via `redis:7`'], cons: ['Extra container'], effort: 'S', then: 'Provision `redis:7` and wire TTL.' },
         { id: 'disk', label: 'Disk snapshot', summary: 'Serialized JSON on the volume.', pros: ['Zero new services'], cons: ['Stale across hosts'], effort: 'M', then: 'Write atomic snapshot files.' },
       ],
     }],
@@ -124,6 +125,11 @@ test('Apache ECharts, built-in SVG charts, rich Kit.questions/Kit.risks and wide
       const ev = q.querySelector('.kit-q-evidence') as HTMLElement | null;
       const evRect = ev?.getBoundingClientRect();
       const qRect = q.getBoundingClientRect();
+      const pcCode = q.querySelector('.kit-q-pc code') as HTMLElement | null;
+      const thenEl = q.querySelector('.kit-q-then') as HTMLElement | null;
+      const whyStrong = q.querySelector('.kit-q-why strong') as HTMLElement | null;
+      const evTag = q.querySelector('.kit-q-evidence .tag') as HTMLElement | null;
+      const updateP = q.querySelector('.kit-q-update p') as HTMLElement | null;
       return {
         ecCanvasW: canvas?.getBoundingClientRect().width || 0,
         ecCanvasH: canvas?.getBoundingClientRect().height || 0,
@@ -131,9 +137,20 @@ test('Apache ECharts, built-in SVG charts, rich Kit.questions/Kit.risks and wide
         detailLabels: Array.from(q.querySelectorAll('.kit-q-details .kit-q-dlabel')).map(el => el.textContent?.replace(/:$/, '').trim()),
         detailBullets: q.querySelectorAll('.kit-q-details ul li').length,
         hasWhy: Boolean(q.querySelector('.kit-q-why')?.textContent?.includes('Shared Redis')),
-        hasThen: Boolean(q.querySelector('.kit-q-then')?.textContent?.includes('Provision Redis')),
+        whyStrongText: whyStrong?.textContent || '',
+        whyStrongCode: whyStrong?.querySelector('code')?.textContent || '',
+        whyRawMarkers: /[`*]/.test(q.querySelector('.kit-q-why')?.textContent?.replace('td-*', '') || ''),
+        hasThen: Boolean(thenEl?.textContent?.includes('Provision redis:7')),
+        thenCode: thenEl?.querySelector('code')?.textContent || '',
+        thenHasBacktick: Boolean(thenEl?.textContent?.includes('`')),
+        updateCode: updateP?.querySelector('code')?.textContent || '',
+        updateStrong: updateP?.querySelector('strong')?.textContent || '',
+        pcCodeWidth: pcCode?.getBoundingClientRect().width || 0,
         evidenceFits: Boolean(evRect && evRect.width <= qRect.width + 1),
         evidenceTags: q.querySelectorAll('.kit-q-evidence .tag').length,
+        evidenceTagIsFlex: evTag ? /flex/.test(getComputedStyle(evTag).display) : true,
+        evidenceCode: q.querySelector('.kit-q-evidence .tag code')?.textContent || '',
+        evidenceStrong: q.querySelector('.kit-q-evidence .tag strong')?.textContent || '',
         riskBullets: document.querySelectorAll('#risk-box td li').length,
         riskEscapedScript: !document.querySelector('#risk-box script'),
         riskHasCode: Boolean(document.querySelector('#risk-box td code')?.textContent === 'limits'),
@@ -146,9 +163,20 @@ test('Apache ECharts, built-in SVG charts, rich Kit.questions/Kit.risks and wide
     assert.deepEqual(initial.detailLabels, ['What happened', 'Why it happened', 'Why it’s a problem', 'What you’re deciding']);
     assert.equal(initial.detailBullets, 2);
     assert.equal(initial.hasWhy, true, 'Verdict (why) should render even when options define then');
+    assert.equal(initial.whyStrongText, 'keep td-* streams', 'Bold wrapping inline code with * should render cleanly');
+    assert.equal(initial.whyStrongCode, 'td-*', 'Inline code inside bold should render as <code>');
+    assert.equal(initial.whyRawMarkers, false, 'Formatted why text should not leak raw backticks or asterisks');
     assert.equal(initial.hasThen, true);
+    assert.equal(initial.thenCode, 'redis:7', '.kit-q-then should render inline code as <code>');
+    assert.equal(initial.thenHasBacktick, false, '.kit-q-then should not contain raw backticks');
+    assert.equal(initial.updateCode, 'redis:7', 'Agent updates should render inline code');
+    assert.equal(initial.updateStrong, 'staging', 'Agent updates should render inline bold');
+    assert.ok(initial.pcCodeWidth > 30, `Inline <code> inside .kit-q-pc collapsed to ${initial.pcCodeWidth}px`);
     assert.equal(initial.evidenceFits, true, 'Evidence tags overflowed question card');
     assert.equal(initial.evidenceTags, 2);
+    assert.equal(initial.evidenceTagIsFlex, false, '.kit-q-evidence .tag must not be a flex container so inline code/bold flows naturally');
+    assert.equal(initial.evidenceCode, '4.2 s', 'Evidence tags should render inline code');
+    assert.equal(initial.evidenceStrong, 'staging', 'Evidence tags should render inline bold');
     assert.equal(initial.riskBullets, 4, 'Kit.risks should render bullets for array and - prefixed lines');
     assert.equal(initial.riskEscapedScript, true, 'Kit.risks must escape raw HTML/script tags');
     assert.equal(initial.riskHasCode, true);
@@ -202,6 +230,142 @@ test('Apache ECharts, built-in SVG charts, rich Kit.questions/Kit.risks and wide
     await page.waitForTimeout(150);
     const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     assert.equal(mobileOverflow, false, 'Wide breakout caused horizontal overflow at 390px');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('collapsible and resizable .side navigation inside .shell works across tablet and mobile viewports', {
+  skip: !browserAvailable && 'Chromium not available',
+}, async t => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'artifact-side-nav-'));
+  const app = await buildApp({ dataDir, publicUrl: 'http://127.0.0.1', libsDir: path.join(root, 'libs/dist'), previews: false });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const origin = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
+  t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+
+  const dir = path.join(dataDir, '_side-nav');
+  await mkdir(dir, { recursive: true });
+  await cp(path.join(root, 'examples/reference/kit'), path.join(dir, 'kit'), { recursive: true });
+  await writeFile(path.join(dir, 'index.html'), `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Side Navigation</title>
+<link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/clean/clean.css">
+<script src="kit/kit.js" defer></script>
+</head><body>
+<header class="topbar"><a class="brand" href="#top"><i>S</i><span>Shell Test</span></a><span class="spacer"></span><button class="icon-btn" type="button" data-theme-toggle></button></header>
+<div class="shell">
+  <aside class="side" data-toc></aside>
+  <main class="main" id="top">
+    <section id="overview" class="section"><h2>Overview</h2><p>Summary content for side navigation behavior testing.</p></section>
+    <section id="details" class="section"><h2>Details</h2><p>Secondary section so the chapter menu renders links.</p></section>
+  </main>
+</div>
+</body></html>`);
+
+  await new Client(origin).publish(dir, { slug: 'side-nav', title: 'Side Nav', description: 'Side nav test', entry: 'index.html', notice: false, excludes: [] });
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 1366 } });
+    const page = await ctx.newPage();
+
+    await page.goto(`${origin}/artifacts/side-nav/`, { waitUntil: 'load' });
+    await page.waitForSelector('[data-side-toggle]');
+
+    // Tablet portrait (1024x1366): toggle is visible with a non-empty SVG icon.
+    const before = await page.evaluate(() => {
+      const btn = document.querySelector('[data-side-toggle]') as HTMLElement;
+      const svg = btn.querySelector('svg');
+      const side = document.querySelector('.side') as HTMLElement;
+      const main = document.querySelector('main') as HTMLElement;
+      return {
+        btnVisible: btn.getBoundingClientRect().width > 0 && btn.getBoundingClientRect().height > 0,
+        hasSvgIcon: Boolean(svg && svg.children.length > 0 && svg.getBoundingClientRect().width > 0),
+        sideW: side.getBoundingClientRect().width,
+        mainW: main.getBoundingClientRect().width,
+      };
+    });
+    assert.equal(before.btnVisible, true, '[data-side-toggle] should be visible at 1024x1366');
+    assert.equal(before.hasSvgIcon, true, '[data-side-toggle] should render a non-empty SVG icon');
+    assert.ok(before.sideW > 200, `Expected expanded .side width > 200px, got ${before.sideW}`);
+
+    // Clicking toggle collapses .side to 0px, widens <main>, and persists kit-side-collapsed === '1'.
+    await page.locator('[data-side-toggle]').click();
+    await page.waitForFunction(() => document.querySelector('.side')!.getBoundingClientRect().width < 1, { timeout: 5000 });
+    const collapsed = await page.evaluate(() => ({
+      hasClass: document.querySelector('.shell')!.classList.contains('side-collapsed'),
+      sideW: document.querySelector('.side')!.getBoundingClientRect().width,
+      mainW: document.querySelector('main')!.getBoundingClientRect().width,
+      stored: localStorage.getItem('kit-side-collapsed'),
+    }));
+    assert.equal(collapsed.hasClass, true, 'Clicking [data-side-toggle] should add .shell.side-collapsed');
+    assert.ok(collapsed.sideW < 1, `Expected collapsed .side width to be 0px, got ${collapsed.sideW}`);
+    assert.ok(collapsed.mainW > before.mainW + 100, `Expected <main> to widen when .side collapses (before=${before.mainW}, after=${collapsed.mainW})`);
+    assert.equal(collapsed.stored, '1', 'Collapsed state should persist in localStorage as kit-side-collapsed === "1"');
+
+    // Reloading preserves collapsed state.
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('[data-side-toggle]');
+    const afterReload = await page.evaluate(() => ({
+      hasClass: document.querySelector('.shell')!.classList.contains('side-collapsed'),
+      sideW: document.querySelector('.side')!.getBoundingClientRect().width,
+      stored: localStorage.getItem('kit-side-collapsed'),
+    }));
+    assert.equal(afterReload.hasClass, true, 'Collapsed state did not persist across reload');
+    assert.ok(afterReload.sideW < 1, `Expected .side width 0px after reload, got ${afterReload.sideW}`);
+    assert.equal(afterReload.stored, '1');
+
+    // Clicking toggle again restores .side.
+    await page.locator('[data-side-toggle]').click();
+    await page.waitForFunction(() => document.querySelector('.side')!.getBoundingClientRect().width > 200, { timeout: 5000 });
+    const restored = await page.evaluate(() => ({
+      hasClass: document.querySelector('.shell')!.classList.contains('side-collapsed'),
+      sideW: document.querySelector('.side')!.getBoundingClientRect().width,
+      stored: localStorage.getItem('kit-side-collapsed'),
+    }));
+    assert.equal(restored.hasClass, false, 'Clicking [data-side-toggle] again should remove .side-collapsed');
+    assert.ok(restored.sideW > 200, `Expected restored .side width > 200px, got ${restored.sideW}`);
+    assert.equal(restored.stored, null);
+
+    // Dragging .kit-side-grip resizes .side down to ~190px and clamps at SIDE_MIN (172px).
+    const gripBox = (await page.locator('.kit-side-grip').boundingBox())!;
+    assert.ok(gripBox && gripBox.width > 0, '.kit-side-grip should be visible on wide screens');
+    await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(190, gripBox.y + 120, { steps: 8 });
+    await page.mouse.up();
+    const resizedW = await page.evaluate(() => document.querySelector('.side')!.getBoundingClientRect().width);
+    assert.ok(Math.abs(resizedW - 190) <= 6, `Expected .side resized to ~190px, got ${resizedW}`);
+
+    const gripBox2 = (await page.locator('.kit-side-grip').boundingBox())!;
+    await page.mouse.move(gripBox2.x + gripBox2.width / 2, gripBox2.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(80, gripBox2.y + 120, { steps: 6 });
+    await page.mouse.up();
+    const minW = await page.evaluate(() => document.querySelector('.side')!.getBoundingClientRect().width);
+    assert.ok(minW >= 172 && minW <= 174, `Expected .side width clamped at SIDE_MIN (172px), got ${minW}`);
+
+    // Mobile (390x844): clicking toggle opens .side.open and .kit-side-scrim.open; Escape closes both.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(100);
+    await page.locator('[data-side-toggle]').click();
+    const mobileOpen = await page.evaluate(() => ({
+      sideOpen: document.querySelector('.side')!.classList.contains('open'),
+      scrimOpen: document.querySelector('.kit-side-scrim')!.classList.contains('open'),
+    }));
+    assert.equal(mobileOpen.sideOpen, true, 'Mobile toggle should add .side.open');
+    assert.equal(mobileOpen.scrimOpen, true, 'Mobile toggle should add .kit-side-scrim.open');
+
+    await page.keyboard.press('Escape');
+    const mobileClosed = await page.evaluate(() => ({
+      sideOpen: document.querySelector('.side')!.classList.contains('open'),
+      scrimOpen: document.querySelector('.kit-side-scrim')!.classList.contains('open'),
+    }));
+    assert.equal(mobileClosed.sideOpen, false, 'Escape should close .side.open on mobile');
+    assert.equal(mobileClosed.scrimOpen, false, 'Escape should close .kit-side-scrim.open on mobile');
+
     await ctx.close();
   } finally {
     await browser.close();

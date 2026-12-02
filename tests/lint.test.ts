@@ -69,7 +69,7 @@ test('lint renders the page and reports concrete problems', { skip: !browserAvai
   assert.equal(report.stats.chapters, 3);
   assert.equal(report.stats.navLinks, 3);
   assert.equal(report.screenshots.length, 3); // each width, plus dark mode at the narrowest
-  assert.ok(report.screenshots.every((s: { data: string; type: string }) => s.type === 'jpeg' && s.data.length > 1000));
+  assert.ok(report.screenshots.every((s: { data: string; type: string; section?: string }) => s.type === 'jpeg' && s.data.length > 1000 && s.section === undefined));
 
   const result = (await lint(app, 'bad')).json();
   const checks = (severity: string) => result.findings.filter((f: { severity: string }) => f.severity === severity).map((f: { check: string }) => f.check).sort();
@@ -119,4 +119,47 @@ test('lint warns when a page carries a kit other than the one the server ships',
   const copied = (await lint(app, 'copied')).json().findings.find((f: { check: string }) => f.check === 'kit-outdated');
   assert.equal(copied?.severity, 'warning');
   assert.equal(copied?.where, 'kit/kit.js');
+});
+
+test('lint captures per-section and tiled crops on tall pages, and skips them on short pages', { skip: !browserAvailable && 'Chromium is not installed' }, async t => {
+  const app = await server(t, true);
+  const tallSections = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tall plan</title><meta name="description" content="Multi-section tall document.">
+<style>body{margin:0;font:16px/1.5 sans-serif}section{box-sizing:border-box;padding:24px}</style></head><body><main>
+<section id="overview" style="height:500px;background:#eef4ff"><h2>Overview</h2><p>Top section.</p></section>
+<section id="deep-dive" style="height:1700px;background:#fff7e6"><h2>Deep dive</h2><p>Long section split into vertical slices.</p>
+  <section id="nested" style="height:200px;background:#ffe0b2"><h3>Nested</h3><p>Included inside parent crop.</p></section>
+</section>
+<section id="summary" style="height:600px;background:#e8f5e9"><h2>Summary</h2><p>Bottom section well below 900 px.</p></section>
+</main></body></html>`;
+  const tallPlain = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tall plain</title><meta name="description" content="Unsectioned tall document.">
+<style>body{margin:0;font:16px/1.5 sans-serif}</style></head><body>
+<div style="height:2400px;background:linear-gradient(#eef,#efe)"><h1>Single tall block</h1></div>
+</body></html>`;
+
+  await publish(app, 'short', clean);
+  await publish(app, 'tall-sections', tallSections);
+  await publish(app, 'tall-plain', tallPlain);
+
+  type Shot = { width: number; theme: string; type: string; fullPage: boolean; height: number; section?: string; data: string };
+  const isJpeg = (data: string) => { const buf = Buffer.from(data, 'base64'); return buf.length > 500 && buf[0] === 0xff && buf[1] === 0xd8; };
+
+  const shortReport = (await lint(app, 'short', { screenshots: true, widths: [1024, 390] })).json();
+  assert.equal(shortReport.screenshots.filter((s: Shot) => s.section !== undefined).length, 0);
+
+  const sectionReport = (await lint(app, 'tall-sections', { screenshots: true, widths: [1024, 390] })).json();
+  const fullShots: Shot[] = sectionReport.screenshots.filter((s: Shot) => s.section === undefined);
+  const crops: Shot[] = sectionReport.screenshots.filter((s: Shot) => s.section !== undefined);
+  assert.equal(fullShots.length, 3);
+  assert.ok(fullShots.every(s => s.fullPage && isJpeg(s.data)));
+  assert.deepEqual(crops.map(s => s.section), ['01-overview', '02-deep-dive-1', '02-deep-dive-2', '03-summary']);
+  assert.ok(crops.length <= 12);
+  assert.ok(crops.every(s => s.width === 1024 && s.theme === 'light' && !s.fullPage && s.type === 'jpeg' && s.height > 0 && s.height <= 1450 && isJpeg(s.data)));
+  assert.notEqual(crops[0].data, crops[3].data); // bottom section (y > 900) captures distinct content
+
+  const plainReport = (await lint(app, 'tall-plain', { screenshots: true, widths: [1024] })).json();
+  const bands: Shot[] = plainReport.screenshots.filter((s: Shot) => s.section !== undefined);
+  assert.deepEqual(bands.map(s => s.section), ['part-01', 'part-02', 'part-03']);
+  assert.ok(bands.every(s => !s.fullPage && isJpeg(s.data)));
 });

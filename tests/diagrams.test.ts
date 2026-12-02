@@ -7,44 +7,13 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { buildApp } from '../src/app.js';
 import { Client } from '../src/client.js';
-import { parse, render } from '../libs/src/diagram.js';
 
 const root = path.resolve(new URL('..', import.meta.url).pathname);
 const browserAvailable = (() => { try { return existsSync(chromium.executablePath()); } catch { return false; } })();
 
-test('diagram adapter renders flowcharts natively, namespaces SVG IDs, supports arch/sketch and reports syntax error lines', async () => {
-  const first = await render('flowchart LR\n  Web([Browser]):::frontend --> API[Server]:::backend', { dark: false });
-  const second = await render('flowchart LR\n  API[Server]:::backend -- "cache lookup" --> DB[(Redis)]:::database', { dark: true, theme: 'arch' });
-  const sketch = await render('flowchart LR\n  A[Draft] --> B([Ship])', { dark: false, look: 'sketch' });
-  const multiline = await render('flowchart LR\n  A["Primary Feeds\\n(EDGAR · FMP)"]:::external --> B[Scrub\\nDedup]:::security', { dark: false });
-
-  assert.equal(first.type, 'flowchart');
-  assert.match(first.svg, /^<svg\b/);
-  assert.equal(second.type, 'flowchart');
-  assert.match(second.svg, /cache/); // arch semantic edge legend / label
-  assert.equal(sketch.type, 'flowchart');
-  assert.match(sketch.svg, /Kalam/); // embedded sketch font
-  assert.ok(!multiline.svg.includes('\\n'), 'Literal \\n leaked into rendered flowchart SVG');
-  assert.match(multiline.svg, /<text[^>]*>Primary Feeds<\/text>/);
-  assert.match(multiline.svg, /<text[^>]*>\(EDGAR · FMP\)<\/text>/);
-  assert.match(multiline.svg, /<text[^>]*>Scrub<\/text>/);
-  assert.match(multiline.svg, /<text[^>]*>Dedup<\/text>/);
-
-  // Each render must produce distinct <defs> IDs so multiple diagrams on one page never collide.
-  const idsOf = (svg: string) => [...svg.matchAll(/\bid="(vnm-[^"]+)"/g)].map(m => m[1]);
-  const ids1 = new Set(idsOf(first.svg));
-  const ids2 = idsOf(second.svg);
-  assert.ok(ids1.size > 0);
-  assert.ok(ids2.every(id => !ids1.has(id)), 'SVG <defs> IDs collided across renders');
-
-  assert.deepEqual(await parse('flowchart TD\n  A --> B'), { type: 'flowchart' });
-  await assert.rejects(
-    () => render('flowchart LR\n  A[Start] --> B[Unclosed'),
-    (err: Error & { line?: number }) => err.line === 2 && /unterminated/i.test(err.message),
-  );
-});
-
-test('interactive diagrams in browser: drag/reroute/reset, wheel scroll safety, zero mermaid.core for flowcharts, fallbacks and errors', { skip: (!browserAvailable || !existsSync(path.join(root, 'libs/dist/diagram.js'))) && 'Chromium or libs/dist not available' }, async t => {
+test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/zoom, dark mode, lazy ELK, sketch, mixed types and errors', {
+  skip: (!browserAvailable || !existsSync(path.join(root, 'libs/dist/diagram.js'))) && 'Chromium or libs/dist not available',
+}, async t => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'artifact-diagrams-'));
   const app = await buildApp({ dataDir, publicUrl: 'http://127.0.0.1', libsDir: path.join(root, 'libs/dist'), previews: false });
   await app.listen({ host: '127.0.0.1', port: 0 });
@@ -54,18 +23,45 @@ test('interactive diagrams in browser: drag/reroute/reset, wheel scroll safety, 
   const dir = path.join(dataDir, '_page');
   await mkdir(dir, { recursive: true });
   await cp(path.join(root, 'examples/reference/kit'), path.join(dir, 'kit'), { recursive: true });
+
   await writeFile(path.join(dir, 'index.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Flowchart</title><link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/clean/clean.css"><script src="kit/kit.js" defer></script></head><body><main class="wrap section">
-  <div id="flow" data-diagram><script type="text/plain">flowchart LR\n  A[Web]:::frontend --> B[(DB)]:::database</script></div>
+  <div id="flow" data-diagram data-width="wide"><script type="text/plain">flowchart LR
+  subgraph edge["Edge Layer"]
+    Web(["Web Client\\nSPA"]):::frontend --> Auth["Token Signer\\nEd25519"]:::security
+  end
+  subgraph core["Core Services"]
+    Auth -- "verified token" --> API["Gateway API\\nHTTP/2"]:::backend
+    API --> DB[("Primary DB\\nWAL mode")]:::database
+  end</script></div>
   <div style="height:1400px"></div>
 </main></body></html>`);
+
   await writeFile(path.join(dir, 'mixed.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mixed</title><link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/clean/clean.css"><script src="kit/kit.js" defer></script></head><body><main class="wrap section">
-  <div id="seq-native" data-diagram><script type="text/plain">sequenceDiagram\n  participant A as Web App\n  participant B as PostgreSQL\n  A->>B: query orders\n  B-->>A: rows</script></div>
-  <div id="seq-note" data-diagram><script type="text/plain">sequenceDiagram\n  participant A as Agent\n  participant S as Server\n  Note over A: prepares update\n  alt ok\n    A->>S: publish\n  end</script></div>
-  <div id="state" data-diagram><script type="text/plain">stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review: submit\n  Review --> Draft: request changes</script></div>
-  <div id="er" data-diagram><script type="text/plain">erDiagram\n  ARTIFACT ||--o{ VERSION : has</script></div>
-  <div id="bad" data-diagram><script type="text/plain">flowchart LR\n  A --> B[broken</script></div>
+  <div id="elk" data-diagram data-layout="elk"><script type="text/plain">flowchart LR
+  subgraph ingest["Ingest Pipeline"]
+    Src["Source Feed\\nJSON"]:::external --> Val["Schema Check\\nStrict"]:::security
+  end
+  Val -- "valid" --> Store[("Archive DB\\nIndexed")]:::database</script></div>
+  <div id="sketch" data-diagram data-look="sketch"><script type="text/plain">flowchart LR
+  A[Draft] --> B([Publish])</script></div>
+  <div id="seq" data-diagram><script type="text/plain">sequenceDiagram
+  participant A as Client
+  participant S as Server
+  Note over A: prepares update
+  alt ok
+    A->>S: publish
+    S-->>A: 200 OK
+  end</script></div>
+  <div id="state" data-diagram><script type="text/plain">stateDiagram-v2
+  [*] --> Draft
+  Draft --> Review: submit
+  Review --> Draft: request changes</script></div>
+  <div id="er" data-diagram><script type="text/plain">erDiagram
+  ARTIFACT ||--o{ VERSION : has</script></div>
+  <div id="bad" data-diagram><script type="text/plain">flowchart LR
+  A --> B[broken</script></div>
 </main></body></html>`);
 
   await new Client(origin).publish(dir, { slug: 'diag-test', title: 'Diag Test', description: 'Test', entry: 'index.html', notice: false, excludes: [] });
@@ -78,55 +74,288 @@ test('interactive diagrams in browser: drag/reroute/reset, wheel scroll safety, 
     page.on('request', req => { const p = new URL(req.url()).pathname; if (p.startsWith('/_artifact/libs/')) reqs.push(p); });
 
     await page.goto(`${origin}/artifacts/diag-test/`, { waitUntil: 'load' });
-    await page.waitForFunction(() => document.querySelector('#flow')?.getAttribute('data-state') === 'ready', { timeout: 10000 });
-    assert.equal(reqs.filter(p => p.includes('mermaid.core')).length, 0, `Flowchart-only page loaded mermaid.core: ${reqs.join(', ')}`);
+    await page.waitForFunction(() => {
+      const el = document.querySelector('#flow');
+      return el?.getAttribute('data-state') === 'ready' && !el.hasAttribute('data-drawing');
+    }, { timeout: 15000 });
 
-    // Interactive VNM node drag moves node + re-routes SVG edge live; Reset layout restores it.
-    const nodeEl = page.locator('#flow .vnm-node').first();
-    const edgeEl = page.locator('#flow .vnm-edge-layer path').first();
-    const b0 = (await nodeEl.boundingBox())!;
-    const d0 = await edgeEl.getAttribute('d');
-    await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(b0.x + b0.width / 2 + 60, b0.y + b0.height / 2 + 40, { steps: 6 });
-    await page.mouse.up();
-    const b1 = (await nodeEl.boundingBox())!;
-    const d1 = await edgeEl.getAttribute('d');
-    assert.ok(Math.abs(b1.x - b0.x) > 25, 'Dragged node did not move');
-    assert.notEqual(d0, d1, 'Connected edge did not re-route on node drag');
-    await page.locator('#flow .vnm-toolbar button[title="Reset layout"]').click();
-    const b2 = (await nodeEl.boundingBox())!;
-    assert.ok(Math.abs(b2.x - b0.x) < 10, 'Reset layout did not restore node position');
+    // 1. No ELK chunk loaded when no data-layout="elk" diagram is on the page.
+    assert.equal(reqs.filter(p => p.includes('elk')).length, 0, `Dagre-only page loaded ELK chunk: ${reqs.join(', ')}`);
+
+    // Inspect SVG rendering in light mode: cylinder path, Warm Amber security stroke, Ocean Cyan backend stroke, newline conversion, zero clipping, hidden empty edge labels.
+    const inspectFlow = () => page.evaluate(() => {
+      const svg = document.querySelector('#flow .vnm-world svg')!;
+      const nodes = Array.from(svg.querySelectorAll('g.node'));
+      const dbNode = nodes.find(n => (n.textContent || '').includes('Primary DB'));
+      const authNode = nodes.find(n => (n.textContent || '').includes('Token Signer'));
+      const apiNode = nodes.find(n => (n.textContent || '').includes('Gateway API'));
+      const dbPaths = dbNode ? dbNode.querySelectorAll('path').length : 0;
+      const dbDirectRects = dbNode ? dbNode.querySelectorAll(':scope > rect').length : -1;
+      const authShape = authNode?.querySelector('rect, path, polygon') as SVGElement | null;
+      const authStroke = authShape ? getComputedStyle(authShape).stroke : '';
+      const apiShape = apiNode?.querySelector('rect, path, polygon') as SVGElement | null;
+      const apiStroke = apiShape ? getComputedStyle(apiShape).stroke : '';
+
+      const clipped: Array<{ text: string; scrollWidth: number; width: number; scrollHeight: number; height: number }> = [];
+      let nonEmptyFoCount = 0;
+      for (const fo of Array.from(svg.querySelectorAll('foreignObject'))) {
+        const child = fo.firstElementChild as HTMLElement | null;
+        if (!child || !(child.textContent || '').trim()) continue;
+        nonEmptyFoCount++;
+        const width = parseFloat(fo.getAttribute('width') || '0');
+        const height = parseFloat(fo.getAttribute('height') || '0');
+        if (child.scrollWidth > width + 1.5 || child.scrollHeight > height + 2) {
+          clipped.push({
+            text: child.textContent.trim(),
+            scrollWidth: child.scrollWidth,
+            width,
+            scrollHeight: child.scrollHeight,
+            height,
+          });
+        }
+      }
+
+      const edgeLabels = Array.from(svg.querySelectorAll('g.edgeLabel')) as SVGGElement[];
+      const emptyEdgeLabels = edgeLabels.filter(el => !(el.textContent || '').trim());
+      const visibleEmptyEdgeLabels = emptyEdgeLabels.filter(el => getComputedStyle(el).display !== 'none').length;
+
+      const legendEl = document.querySelector('#flow .vnm-toolbar .vnm-role-legend') as HTMLElement | null;
+      const legendRect = legendEl?.getBoundingClientRect();
+      const legendVisible = Boolean(
+        legendEl &&
+        getComputedStyle(legendEl).display !== 'none' &&
+        legendRect &&
+        legendRect.width > 0 &&
+        legendRect.height > 0,
+      );
+      const legendItems = legendEl
+        ? Array.from(legendEl.querySelectorAll('.vnm-role-item')).map(item => {
+            const swatch = item.querySelector('.vnm-role-swatch') as HTMLElement | null;
+            const cs = swatch ? getComputedStyle(swatch) : null;
+            return {
+              role: (item as HTMLElement).dataset.role || '',
+              label: (item.textContent || '').trim(),
+              bg: cs?.backgroundColor || '',
+              border: cs?.borderTopColor || '',
+            };
+          })
+        : [];
+
+      return {
+        hasLiteralBackslashN: (svg.textContent || '').includes('\\n'),
+        brCount: svg.querySelectorAll('br').length,
+        dbPaths,
+        dbDirectRects,
+        authStroke,
+        apiStroke,
+        nonEmptyFoCount,
+        clipped,
+        emptyEdgeLabelCount: emptyEdgeLabels.length,
+        visibleEmptyEdgeLabels,
+        legendVisible,
+        legendText: legendEl?.textContent || '',
+        legendItems,
+      };
+    });
+
+    const light = await inspectFlow();
+    assert.ok(light.dbPaths > 0 && light.dbDirectRects === 0, `Cylinder node did not render a real <path>: paths=${light.dbPaths}, directRects=${light.dbDirectRects}`);
+    assert.equal(light.authStroke, 'rgb(217, 119, 6)', `Expected Warm Amber stroke in light mode, got ${light.authStroke}`);
+    assert.equal(light.apiStroke, 'rgb(8, 145, 178)', `Expected Ocean Cyan stroke for :::backend in light mode, got ${light.apiStroke}`);
+    assert.equal(light.hasLiteralBackslashN, false, 'Literal \\n leaked into rendered SVG text');
+    assert.ok(light.brCount >= 4, `Expected <br> line breaks from \\n normalization, got ${light.brCount}`);
+    assert.ok(light.nonEmptyFoCount > 0, 'Expected non-empty foreignObject labels in SVG');
+    assert.deepEqual(light.clipped, [], `Found clipped foreignObject text in light mode: ${JSON.stringify(light.clipped)}`);
+    assert.ok(light.emptyEdgeLabelCount > 0, 'Expected at least one unlabeled edgeLabel element');
+    assert.equal(light.visibleEmptyEdgeLabels, 0, 'Unlabeled g.edgeLabel elements must be hidden (display: none)');
+    assert.equal(light.legendVisible, true, 'Expected .vnm-role-legend to be visible on multi-role flowchart');
+    assert.deepEqual(
+      light.legendItems.map(i => i.label),
+      ['Frontend', 'Backend', 'Database', 'Security'],
+      `Expected canonical semantic role legend labels, got ${JSON.stringify(light.legendItems)}`,
+    );
+    assert.equal(light.legendText.includes('External'), false, `Unused External role should not appear in legend: ${light.legendText}`);
+    assert.equal(light.legendText.includes('Error / Risk'), false, `Unused Error / Risk role should not appear in legend: ${light.legendText}`);
+    const lightSecSwatch = light.legendItems.find(i => i.role === 'security')!;
+    const lightApiSwatch = light.legendItems.find(i => i.role === 'backend')!;
+    assert.equal(lightSecSwatch.border, 'rgb(217, 119, 6)', `Expected light Warm Amber legend swatch border, got ${JSON.stringify(lightSecSwatch)}`);
+    assert.equal(lightSecSwatch.bg, 'rgb(255, 251, 235)', `Expected light Warm Amber legend swatch fill, got ${JSON.stringify(lightSecSwatch)}`);
+    assert.equal(lightApiSwatch.border, 'rgb(8, 145, 178)', `Expected light Ocean Cyan legend swatch border, got ${JSON.stringify(lightApiSwatch)}`);
+    assert.equal(lightApiSwatch.bg, 'rgb(236, 254, 255)', `Expected light Ocean Cyan legend swatch fill, got ${JSON.stringify(lightApiSwatch)}`);
+
+    // Interactive pan/zoom & wheel scroll safety.
+    const readZoom = () => page.evaluate(() => {
+      const world = document.querySelector('#flow .vnm-world') as HTMLElement;
+      const pctText = document.querySelector('#flow .vnm-zoom-pct')?.textContent?.trim() || '';
+      const m = /scale\(([\d.]+)\)/.exec(world.style.transform || '');
+      return { scale: m ? parseFloat(m[1]) : 0, pctText };
+    });
+
+    const z0 = await readZoom();
+    assert.ok(z0.scale > 0, `Expected positive initial scale, got ${JSON.stringify(z0)}`);
+    await page.locator('#flow .vnm-toolbar button[title="Zoom in"]').click();
+    const z1 = await readZoom();
+    assert.ok(z1.scale > z0.scale + 0.05, `Zoom in did not increase scale: ${JSON.stringify({ z0, z1 })}`);
+    assert.notEqual(z1.pctText, z0.pctText, `Zoom % readout did not change: ${JSON.stringify({ z0, z1 })}`);
+
+    await page.locator('#flow .vnm-toolbar button[title="Fit to width"]').click();
+    const z2 = await readZoom();
+    assert.ok(Math.abs(z2.scale - z0.scale) < 0.02, `Fit did not restore initial scale: ${JSON.stringify({ z0, z2 })}`);
+    assert.equal(z2.pctText, z0.pctText, `Fit did not restore zoom % readout: ${JSON.stringify({ z0, z2 })}`);
 
     // Plain mouse wheel inline scrolls the page instead of trapping the reader.
     const s0 = await page.evaluate(() => window.scrollY);
     const box = (await page.locator('#flow .kit-dg-stage').boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, 200);
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(120);
     const s1 = await page.evaluate(() => window.scrollY);
-    assert.ok(s1 > s0 + 50, 'Inline plain wheel did not scroll the page');
+    assert.ok(s1 > s0 + 50, `Inline plain wheel did not scroll the page (s0=${s0}, s1=${s1})`);
 
-    // Mixed diagram types: native sequence/state, fallback sequence (Note/alt) & ER, syntax error.
+    // Two-finger touch pinch-to-zoom works both inline and in full screen (without needing mobile Interact mode).
+    const runPinch = (spread: number) => page.evaluate((delta) => {
+      const vp = document.querySelector('#flow .vnm-viewport') as HTMLElement;
+      const r = vp.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const events: Array<[string, number, number, number]> = [
+        ['pointerdown', 1, cx - 40, cy],
+        ['pointerdown', 2, cx + 40, cy],
+        ['pointermove', 1, cx - 40 - delta, cy],
+        ['pointermove', 2, cx + 40 + delta, cy],
+        ['pointerup', 1, cx - 40 - delta, cy],
+        ['pointerup', 2, cx + 40 + delta, cy],
+      ];
+      for (const [type, pointerId, clientX, clientY] of events) {
+        vp.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', clientX, clientY, bubbles: true, cancelable: true }));
+      }
+    }, spread);
+
+    await page.locator('#flow .vnm-toolbar button[title="Fit to width"]').click();
+    const zPinch0 = await readZoom();
+    await runPinch(40);
+    const zPinch1 = await readZoom();
+    assert.ok(zPinch1.scale > zPinch0.scale * 1.4, `Inline two-finger pinch-out did not zoom in: ${JSON.stringify({ zPinch0, zPinch1 })}`);
+
+    // Trackpad pinch (wheel with ctrlKey and small deltaY) zooms smoothly inline too.
+    await page.evaluate(() => {
+      const vp = document.querySelector('#flow .vnm-viewport') as HTMLElement;
+      const r = vp.getBoundingClientRect();
+      vp.dispatchEvent(new WheelEvent('wheel', { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, deltaY: -15, ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    const zTrackpad = await readZoom();
+    assert.ok(zTrackpad.scale > zPinch1.scale + 0.05, `Trackpad ctrl+wheel pinch did not zoom in: ${JSON.stringify({ zPinch1, zTrackpad })}`);
+
+    // Full-screen width override for data-width="wide" + two-finger pinch-to-zoom.
+    await page.locator('#flow [data-dg="full"]').click();
+    await page.waitForTimeout(100);
+    const fsRect = await page.evaluate(() => {
+      const r = document.getElementById('flow')!.getBoundingClientRect();
+      return { left: r.left, width: r.width, innerWidth: window.innerWidth };
+    });
+    assert.ok(
+      Math.abs(fsRect.width - fsRect.innerWidth) <= 2 && fsRect.left <= 1,
+      `Fullscreen data-width="wide" diagram did not fill 100% viewport width: ${JSON.stringify(fsRect)}`,
+    );
+    const zFs0 = await readZoom();
+    await runPinch(40);
+    const zFs1 = await readZoom();
+    assert.ok(zFs1.scale > zFs0.scale * 1.4, `Full-screen two-finger pinch-out did not zoom in: ${JSON.stringify({ zFs0, zFs1 })}`);
+    await page.locator('#flow [data-dg="full"]').click();
+    await page.waitForTimeout(80);
+
+    // Automatic dark-mode re-render via Kit.theme.set('dark').
+    await page.evaluate(() => new Promise<void>((resolve, reject) => {
+      const el = document.getElementById('flow')!;
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for dark-mode diagram re-render')), 10000);
+      el.addEventListener('kit:diagram', () => { clearTimeout(timer); resolve(); }, { once: true });
+      (window as unknown as { Kit: { theme: { set: (m: string) => void } } }).Kit.theme.set('dark');
+    }));
+    const dark = await inspectFlow();
+    assert.equal(dark.authStroke, 'rgb(245, 158, 11)', `Expected dark Warm Amber stroke in dark mode, got ${dark.authStroke}`);
+    assert.equal(dark.apiStroke, 'rgb(34, 211, 238)', `Expected Ocean Cyan stroke for :::backend in dark mode, got ${dark.apiStroke}`);
+    assert.deepEqual(dark.clipped, [], `Found clipped foreignObject text in dark mode: ${JSON.stringify(dark.clipped)}`);
+    assert.equal(dark.legendVisible, true, 'Expected .vnm-role-legend to remain visible in dark mode');
+    assert.deepEqual(dark.legendItems.map(i => i.label), ['Frontend', 'Backend', 'Database', 'Security']);
+    const darkSecSwatch = dark.legendItems.find(i => i.role === 'security')!;
+    const darkApiSwatch = dark.legendItems.find(i => i.role === 'backend')!;
+    assert.equal(darkSecSwatch.border, 'rgb(245, 158, 11)', `Expected dark Warm Amber legend swatch border, got ${JSON.stringify(darkSecSwatch)}`);
+    assert.equal(darkSecSwatch.bg, 'rgb(46, 33, 11)', `Expected dark Warm Amber legend swatch fill, got ${JSON.stringify(darkSecSwatch)}`);
+    assert.notEqual(darkSecSwatch.bg, lightSecSwatch.bg, 'Expected legend swatch fill to update in dark mode');
+    assert.equal(darkApiSwatch.border, 'rgb(34, 211, 238)', `Expected dark Ocean Cyan legend swatch border, got ${JSON.stringify(darkApiSwatch)}`);
+    assert.equal(darkApiSwatch.bg, 'rgb(12, 43, 53)', `Expected dark Ocean Cyan legend swatch fill, got ${JSON.stringify(darkApiSwatch)}`);
+
+    // Reset theme to light before mixed.html.
+    await page.evaluate(() => (window as unknown as { Kit: { theme: { set: (m: string) => void } } }).Kit.theme.set('light'));
+
+    // 2. Mixed page: lazy ELK, sketch look, sequence (Note + alt), stateDiagram-v2, erDiagram, invalid syntax.
+    reqs.length = 0;
     await page.goto(`${origin}/artifacts/diag-test/mixed.html`, { waitUntil: 'load' });
-    await page.waitForFunction(() => document.querySelectorAll('.kit-diagram:not([data-state]), .kit-diagram[data-drawing]').length === 0, { timeout: 15000 });
-    const res = await page.evaluate(() => Object.fromEntries(
-      ['seq-native', 'seq-note', 'state', 'er', 'bad'].map(id => {
+    await page.waitForFunction(() => {
+      const all = document.querySelectorAll('.kit-diagram');
+      return all.length === 6 && document.querySelectorAll('.kit-diagram:not([data-state]), .kit-diagram[data-drawing]').length === 0;
+    }, { timeout: 20000 });
+
+    assert.ok(reqs.some(p => p.includes('elk')), `Expected ELK chunk to load lazily on mixed.html, got: ${reqs.join(', ')}`);
+
+    const mixed = await page.evaluate(() => Object.fromEntries(
+      ['elk', 'sketch', 'seq', 'state', 'er', 'bad'].map(id => {
         const el = document.getElementById(id)!;
-        const svg = el.querySelector('.vnm-world svg');
-        return [id, { state: el.dataset.state, type: el.dataset.type, hasVp: Boolean(el.querySelector('.vnm-viewport')), text: svg?.textContent || '', err: el.querySelector('.kit-block-error')?.textContent || '' }];
+        const svg = el.querySelector('.vnm-world svg') as SVGSVGElement | null;
+        const errEl = el.querySelector('.kit-block-error') as HTMLElement | null;
+        const errRect = errEl?.getBoundingClientRect();
+        const clipped: Array<{ text: string; scrollWidth: number; width: number; scrollHeight: number; height: number }> = [];
+        if (svg) {
+          for (const fo of Array.from(svg.querySelectorAll('foreignObject'))) {
+            const child = fo.firstElementChild as HTMLElement | null;
+            if (!child || !(child.textContent || '').trim()) continue;
+            const width = parseFloat(fo.getAttribute('width') || '0');
+            const height = parseFloat(fo.getAttribute('height') || '0');
+            if (child.scrollWidth > width + 1.5 || child.scrollHeight > height + 2) {
+              clipped.push({ text: child.textContent.trim(), scrollWidth: child.scrollWidth, width, scrollHeight: child.scrollHeight, height });
+            }
+          }
+        }
+        return [id, {
+          state: el.dataset.state,
+          hasSvg: Boolean(svg),
+          hasLegend: Boolean(el.querySelector('.vnm-role-legend')),
+          legendLabels: Array.from(el.querySelectorAll('.vnm-role-legend .vnm-role-item')).map(n => (n.textContent || '').trim()),
+          text: svg?.textContent || '',
+          clipped,
+          roughPaths: svg ? svg.querySelectorAll('.rough-node path').length : 0,
+          errVisible: Boolean(errEl && errRect && errRect.width > 0 && errRect.height > 0),
+          errText: errEl?.textContent || '',
+        }];
       }),
     ));
-    assert.equal(res['seq-native'].state, 'ready');
-    assert.equal(res['seq-native'].hasVp, true);
-    assert.equal(res['seq-note'].state, 'ready');
-    assert.match(res['seq-note'].text, /prepares update/);
-    assert.equal(res['state'].state, 'ready');
-    assert.equal(res['state'].hasVp, true);
-    assert.equal(res['er'].state, 'ready');
-    assert.equal(res['er'].hasVp, true);
-    assert.equal(res['bad'].state, 'error');
-    assert.match(res['bad'].err, /\(line 2\)/);
+
+    assert.equal(mixed.elk.state, 'ready');
+    assert.equal(mixed.elk.hasSvg, true);
+    assert.equal(mixed.elk.hasLegend, true, 'Expected .vnm-role-legend on multi-role ELK flowchart');
+    assert.deepEqual(mixed.elk.legendLabels, ['Database', 'Security', 'External']);
+    assert.deepEqual(mixed.elk.clipped, [], `ELK flowchart had clipped text: ${JSON.stringify(mixed.elk.clipped)}`);
+
+    assert.equal(mixed.sketch.state, 'ready');
+    assert.equal(mixed.sketch.hasSvg, true);
+    assert.equal(mixed.sketch.hasLegend, false, 'Expected no .vnm-role-legend on flowchart without semantic roles');
+    assert.ok(mixed.sketch.roughPaths > 0, `Expected rough.js .rough-node <path> elements in sketch flowchart, got ${JSON.stringify(mixed.sketch)}`);
+
+    assert.equal(mixed.seq.state, 'ready');
+    assert.equal(mixed.seq.hasLegend, false, 'Expected no .vnm-role-legend on sequenceDiagram');
+    assert.match(mixed.seq.text, /prepares update/);
+    assert.match(mixed.seq.text, /publish/);
+
+    assert.equal(mixed.state.state, 'ready');
+    assert.equal(mixed.state.hasSvg, true);
+    assert.equal(mixed.state.hasLegend, false, 'Expected no .vnm-role-legend on stateDiagram-v2');
+
+    assert.equal(mixed.er.state, 'ready');
+    assert.equal(mixed.er.hasSvg, true);
+    assert.equal(mixed.er.hasLegend, false, 'Expected no .vnm-role-legend on erDiagram');
+
+    assert.equal(mixed.bad.state, 'error');
+    assert.equal(mixed.bad.errVisible, true, `Expected .kit-block-error to be visible on invalid syntax diagram: ${JSON.stringify(mixed.bad)}`);
+
     await ctx.close();
   } finally {
     await browser.close();

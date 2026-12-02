@@ -4,6 +4,18 @@ All notable changes to Artifact Library. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-02
+
+### Changed
+- **Official Mermaid (`12.4.1`) + lazy `@mermaid-js/layout-elk` (`1.0.2`) diagram runtime.** Replaced `very-nice-mermaid` in `/_artifact/libs/diagram.js` with official Mermaid (`12.4.1`) and lazily loaded `@mermaid-js/layout-elk` (`1.0.2`), defaulting to Compact Dagre with opt-in `data-layout="elk"`. Adds automatic light/dark kit theming, zero-clipping `themeCSS` plus a live `foreignObject` clipping guard, Ocean Cyan `:::backend` and Warm Amber `:::security` semantic roles, an automatic top-bar role legend, fit-to-width auto-height with inline pan/zoom, full-width fullscreen for `wide`/`full` diagrams, two-finger touch pinch-to-zoom (inline and fullscreen) plus smooth trackpad pinch, and mobile scroll safety.
+
+### Added
+- **Collapsible and resizable `.side` navigation.** `.side` navigation inside `.shell` now supports collapsing (`[data-side-toggle]` persisted in `localStorage`) and drag-resizing via `.kit-side-grip` down to `172 px` across desktop and tablet viewports, plus a mobile drawer with scrim and `Esc` dismissal, updating `--avail-w` so wide and full-width breakouts stay aligned.
+- **Automatic per-section and tiled desktop screenshots in `artifact lint --screenshots`.** Tall pages (`> 1400 px`) automatically capture readable per-section or tiled desktop screenshots alongside full-page shots, with updated skill guidance.
+
+### Fixed
+- **Kit decision and card polish.** Fixed `.kit-q-pc` inline `<code>` grid wrapping in pros/cons, added `qInline` support in `then` ("What happens") and agent updates with code-before-bold tokenization, updated `.kit-q-evidence .tag` to inline layout, and added automatic padding for direct-content `.card` elements without `.body`/`.thumb`.
+
 ## [0.17.2] - 2026-12-02
 
 ### Fixed

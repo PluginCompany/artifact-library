@@ -1,60 +1,39 @@
-/* Diagrams for kit pages: powered by very-nice-mermaid, served by the server at /_artifact/libs/diagram.js.
-   kit.js only uses this module's exports, so the libraries behind it can be upgraded on the server
-   without changing pages that were published earlier. Keep these signatures stable:
+/* Diagrams for kit pages: official Mermaid + lazy @mermaid-js/layout-elk, served at /_artifact/libs/diagram.js.
+   kit.js only uses this module's exports, so the server can upgrade rendering for all published artifacts:
 
-     mount(el, source, {vars, dark, look, style, theme, edges, bridges, font, mono, radius, minimap, name})
-       → Promise<{type, width, height, interactive, fit, zoomIn, zoomOut, resetLayout, svg, destroy}>
-     render(source, {vars, dark, look, style, theme, edges, bridges, font, mono, radius})
+     mount(el, source, {vars, dark, look, style, theme, layout, font, mono, radius, name, fitPadding})
+       → Promise<{type, width, height, interactive, fit, fitAll, zoomIn, zoomOut, resetLayout, svg, destroy}>
+     render(source, {vars, dark, look, style, theme, layout, font, mono, radius})
        → Promise<{svg, type}>
      parse(source)
        → Promise<{type}>
      version
-       very-nice-mermaid version string
+       Mermaid version string
 
-   Flowcharts render natively with zero mermaid.js download. Clean sequence, class and state diagrams
-   use very-nice-mermaid's native interactive/re-skinned renderer; diagrams with blocks/notes that the
-   native reader would omit, and other Mermaid diagram types (ER, gantt, pie, gitGraph, quadrant,
-   xyChart, …), render through the lazily loaded mermaid.js chunk styled with the same kit tokens. */
-import {
-  classify,
-  defineTheme,
-  layout as layoutFlowchart,
-  layoutClass,
-  layoutSequence,
-  layoutState,
-  loadMermaid,
-  mount as mountVnm,
-  mountClass,
-  mountSequence,
-  mountState,
-  parse as parseFlowchart,
-  readClassModel,
-  readSequenceModel,
-  readStateModel,
-  renderClassSvg,
-  renderSequenceSvg,
-  renderStateSvg,
-  renderSvg,
-  toMermaidTheme,
-} from "very-nice-mermaid";
+   Flowcharts default to Compact Dagre (short connections, ~40 px subgraph gaps, real cylinder shapes)
+   with optional ELK orthogonal routing (data-layout="elk" or Mermaid frontmatter `layout: elk`).
+   Auto-switches light/dark from kit tokens, injects semantic role palettes (Warm Amber for :::security,
+   red reserved for :::danger), normalizes \n → <br/>, prevents foreignObject text clipping, and mounts
+   a fit-to-width interactive pan/zoom/fullscreen/SVG/PNG canvas. */
+import mermaid from "mermaid";
 
-/* global __VNM_VERSION__ */
-export const version = typeof __VNM_VERSION__ !== "undefined" ? __VNM_VERSION__ : "0.0.0";
+/* global __MERMAID_VERSION__ */
+export const version = typeof __MERMAID_VERSION__ !== "undefined" ? __MERMAID_VERSION__ : "0.0.0";
 
-let seq = 0, queue = Promise.resolve();
-// Non-flowchart paths configure global Mermaid state: serialize renders so each gets its own theme.
+let seq = 0;
+let queue = Promise.resolve();
+let elkRegistered = false;
 const serial = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; };
 
-const FATAL_PARSE_CODES = new Set([
-  "unmatched-end",
-  "unterminated-subgraph",
-  "expected-node",
-  "unterminated-quote",
-  "unterminated-shape",
-  "bad-class-ref",
-]);
+async function ensureElk() {
+  if (elkRegistered) return;
+  const mod = await import("@mermaid-js/layout-elk");
+  const loaders = mod.default || mod;
+  if (typeof mermaid.registerLayoutLoaders === "function") mermaid.registerLayoutLoaders(loaders);
+  elkRegistered = true;
+}
 
-const SAFE_FONT = /^[A-Za-z0-9 ,'"-]+$/;
+const SAFE_FONT = /^[A-Za-z0-9 ,'"_-]+$/;
 function cleanFont(font) {
   if (!font) return undefined;
   const trimmed = String(font).trim();
@@ -62,16 +41,27 @@ function cleanFont(font) {
   return SAFE_FONT.test(trimmed) ? trimmed : undefined;
 }
 
-function stripComments(source) {
-  return String(source)
-    .split(/\r\n|\r|\n/)
-    .map((line) => line.replace(/%%.*$/, "").trim())
-    .filter(Boolean);
+function isFlowchart(source) {
+  const lines = String(source || "").split(/\r\n|\r|\n/);
+  let inFront = false;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!t || t.startsWith("%%")) continue;
+    if (i === 0 && t === "---") { inFront = true; continue; }
+    if (inFront) { if (t === "---") inFront = false; continue; }
+    return /^(?:flowchart|graph)\b/i.test(t);
+  }
+  return false;
 }
 
-// very-nice-mermaid's flowchart parser splits labels on <br/> and real newlines, but leaves literal \n
-// inside Mermaid labels verbatim. Normalize \n → <br/> inside quoted and bracketed labels so standard
-// Mermaid syntax ("Line 1\nLine 2" or [Line 1\nLine 2]) renders multi-line automatically.
+function wantsElk(source, opts = {}) {
+  const l = String(opts.layout || "").trim().toLowerCase();
+  if (l === "elk" || l.startsWith("elk.")) return true;
+  if (l === "dagre") return false;
+  return /^\s*layout:\s*elk\b/im.test(String(source || "")) || /"layout"\s*:\s*"elk"/i.test(String(source || ""));
+}
+
+// Convert literal \n inside quoted/bracketed flowchart labels to <br/> while preserving escaped \\n.
 function replaceEscapedNewlines(s) {
   return s.split("\\\\").map((part) => part.replace(/\\n/g, "<br/>")).join("\\\\");
 }
@@ -87,304 +77,241 @@ function normalizeFlowchartNewlines(source) {
     .join("\n");
 }
 
-// Native sequence/state/class readers parse Mermaid's SVG into a simplified model and omit
-// control-flow boxes, notes, namespaces and nested states. Route those to the Mermaid fallback
-// so no authored content is silently dropped.
-function sequenceNeedsFallback(source) {
-  return stripComments(source).some((l) =>
-    /^(?:Note\b|alt\b|else\b|opt\b|loop\b|par\b|and\b|critical\b|option\b|break\b|rect\b|box\b|autonumber\b|create\b|destroy\b)/i.test(l),
-  );
-}
-function stateNeedsFallback(source) {
-  return stripComments(source).some((l) =>
-    /^(?:state\s+.*\{|note\b|--\s*$)/i.test(l) || /<<(choice|fork|join)>>/i.test(l),
-  );
-}
-function classNeedsFallback(source) {
-  return stripComments(source).some((l) => /^(?:namespace\b|note\b)/i.test(l));
+function rolePalettes(preset, dark, v) {
+  const accent = v.primaryBorderColor || (dark ? "#6f9bff" : "#2563eb");
+  const accentSoft = v.primaryColor || (dark ? "#172544" : "#eff6ff");
+  const ink = v.primaryTextColor || v.textColor || (dark ? "#e5e7eb" : "#111827");
+  const good = v.doneTaskBorderColor || (dark ? "#34d399" : "#059669");
+  const goodSoft = v.doneTaskBkgColor || (dark ? "#0f2d24" : "#ecfdf5");
+  const warn = v.noteBorderColor || (dark ? "#f59e0b" : "#d97706");
+  const warnSoft = v.noteBkgColor || (dark ? "#2e210b" : "#fffbeb");
+  const bad = v.critBorderColor || (dark ? "#fb7185" : "#dc2626");
+  const badSoft = v.critBkgColor || (dark ? "#351620" : "#fef2f2");
+
+  if (preset === "linear") {
+    return dark
+      ? {
+          external: { fill: "#18181b", stroke: "#52525b", color: "#d4d4d8", sw: "1.25px" },
+          security: { fill: "#2c200b", stroke: "#f59e0b", color: "#fef3c7", sw: "1.5px" },
+          backend: { fill: "#18181b", stroke: "#71717a", color: "#f4f4f5", sw: "1.25px" },
+          database: { fill: "#27272a", stroke: "#a1a1aa", color: "#f4f4f5", sw: "1.5px" },
+          frontend: { fill: "#172544", stroke: "#60a5fa", color: "#dbeafe", sw: "1.5px" },
+          cloud: { fill: "#18181b", stroke: "#38bdf8", color: "#e0f2fe", sw: "1.25px" },
+          messagebus: { fill: "#18181b", stroke: "#2dd4bf", color: "#ccfbf1", sw: "1.25px" },
+          accent: { fill: accentSoft, stroke: accent, color: ink, sw: "1.5px" },
+          success: { fill: goodSoft, stroke: good, color: ink, sw: "1.5px" },
+          warn: { fill: warnSoft, stroke: warn, color: ink, sw: "1.5px" },
+          danger: { fill: badSoft, stroke: bad, color: ink, sw: "1.5px" },
+        }
+      : {
+          external: { fill: "#ffffff", stroke: "#d4d4d8", color: "#27272a", sw: "1.25px" },
+          security: { fill: "#fffbeb", stroke: "#d97706", color: "#78350f", sw: "1.5px" },
+          backend: { fill: "#ffffff", stroke: "#a1a1aa", color: "#09090b", sw: "1.25px" },
+          database: { fill: "#f4f4f5", stroke: "#52525b", color: "#09090b", sw: "1.5px" },
+          frontend: { fill: "#eff6ff", stroke: "#3b82f6", color: "#1e3a8a", sw: "1.5px" },
+          cloud: { fill: "#f0f9ff", stroke: "#0284c7", color: "#0c4a6e", sw: "1.25px" },
+          messagebus: { fill: "#f0fdfa", stroke: "#0d9488", color: "#134e4a", sw: "1.25px" },
+          accent: { fill: accentSoft, stroke: accent, color: ink, sw: "1.5px" },
+          success: { fill: goodSoft, stroke: good, color: ink, sw: "1.5px" },
+          warn: { fill: warnSoft, stroke: warn, color: ink, sw: "1.5px" },
+          danger: { fill: badSoft, stroke: bad, color: ink, sw: "1.5px" },
+        };
+  }
+
+  if (preset === "arch") {
+    return dark
+      ? {
+          external: { fill: "#0f172a", stroke: "#64748b", color: "#cbd5e1", sw: "1.5px" },
+          security: { fill: "#281d0b", stroke: "#fbbf24", color: "#fef3c7", sw: "1.5px" },
+          backend: { fill: "#0c2b35", stroke: "#22d3ee", color: "#a5f3fc", sw: "1.5px" },
+          database: { fill: "#1b1536", stroke: "#a78bfa", color: "#e9d5ff", sw: "1.5px" },
+          frontend: { fill: "#0d213d", stroke: "#38bdf8", color: "#e0f2fe", sw: "1.5px" },
+          cloud: { fill: "#0e2236", stroke: "#60a5fa", color: "#dbeafe", sw: "1.5px" },
+          messagebus: { fill: "#132620", stroke: "#34d399", color: "#d1fae5", sw: "1.5px" },
+          accent: { fill: accentSoft, stroke: accent, color: ink, sw: "1.5px" },
+          success: { fill: goodSoft, stroke: good, color: ink, sw: "1.5px" },
+          warn: { fill: warnSoft, stroke: warn, color: ink, sw: "1.5px" },
+          danger: { fill: badSoft, stroke: bad, color: ink, sw: "1.5px" },
+        }
+      : {
+          external: { fill: "#f8fafc", stroke: "#64748b", color: "#1e293b", sw: "1.5px" },
+          security: { fill: "#fffbeb", stroke: "#d97706", color: "#78350f", sw: "1.5px" },
+          backend: { fill: "#ecfeff", stroke: "#0891b2", color: "#155e75", sw: "1.5px" },
+          database: { fill: "#f5f3ff", stroke: "#7c3aed", color: "#4c1d95", sw: "1.5px" },
+          frontend: { fill: "#eff6ff", stroke: "#2563eb", color: "#1e3a8a", sw: "1.5px" },
+          cloud: { fill: "#f0f9ff", stroke: "#0284c7", color: "#0c4a6e", sw: "1.5px" },
+          messagebus: { fill: "#f0fdfa", stroke: "#059669", color: "#064e3b", sw: "1.5px" },
+          accent: { fill: accentSoft, stroke: accent, color: ink, sw: "1.5px" },
+          success: { fill: goodSoft, stroke: good, color: ink, sw: "1.5px" },
+          warn: { fill: warnSoft, stroke: warn, color: ink, sw: "1.5px" },
+          danger: { fill: badSoft, stroke: bad, color: ink, sw: "1.5px" },
+        };
+  }
+
+  // Default Kit Clean & Porcelain (auto light/dark; Ocean Cyan for :::backend, Warm Amber for :::security, red strictly for :::danger)
+  return dark
+    ? {
+        external: { fill: "#1e2430", stroke: "#64748b", color: "#e2e8f0", sw: "1.5px" },
+        security: { fill: "#2e210b", stroke: "#f59e0b", color: "#fef3c7", sw: "1.5px" },
+        backend: { fill: "#0c2b35", stroke: "#22d3ee", color: "#a5f3fc", sw: "1.5px" },
+        database: { fill: "#24193d", stroke: "#a78bfa", color: "#ede9fe", sw: "1.5px" },
+        frontend: { fill: "#172544", stroke: "#60a5fa", color: "#dbeafe", sw: "1.5px" },
+        cloud: { fill: "#0e2538", stroke: "#38bdf8", color: "#e0f2fe", sw: "1.5px" },
+        messagebus: { fill: "#0e2a29", stroke: "#2dd4bf", color: "#ccfbf1", sw: "1.5px" },
+        accent: { fill: accentSoft, stroke: accent, color: ink, sw: "1.5px" },
+        success: { fill: goodSoft, stroke: good, color: ink, sw: "1.5px" },
+        warn: { fill: warnSoft, stroke: warn, color: ink, sw: "1.5px" },
+        danger: { fill: badSoft, stroke: bad, color: ink, sw: "1.5px" },
+      }
+    : {
+        external: { fill: "#f8fafc", stroke: "#94a3b8", color: "#1e293b", sw: "1.5px" },
+        security: { fill: "#fffbeb", stroke: "#d97706", color: "#78350f", sw: "1.5px" },
+        backend: { fill: "#ecfeff", stroke: "#0891b2", color: "#155e75", sw: "1.5px" },
+        database: { fill: "#f5f3ff", stroke: "#7c3aed", color: "#4c1d95", sw: "1.5px" },
+        frontend: { fill: "#eff6ff", stroke: "#2563eb", color: "#1e3a8a", sw: "1.5px" },
+        cloud: { fill: "#f0f9ff", stroke: "#0284c7", color: "#0c4a6e", sw: "1.5px" },
+        messagebus: { fill: "#f0fdfa", stroke: "#0d9488", color: "#134e4a", sw: "1.5px" },
+        accent: { fill: accentSoft, stroke: accent, color: ink, sw: "1.5px" },
+        success: { fill: goodSoft, stroke: good, color: ink, sw: "1.5px" },
+        warn: { fill: warnSoft, stroke: warn, color: ink, sw: "1.5px" },
+        danger: { fill: badSoft, stroke: bad, color: ink, sw: "1.5px" },
+      };
 }
 
-function resolveRenderStyle(opts = {}) {
-  const s = opts.style || opts.look;
-  return s === "sketch" || s === "handDrawn" || s === "hand" ? "sketch" : "clean";
+const LEGEND_ROLES = [
+  ["frontend", "Frontend"],
+  ["backend", "Backend"],
+  ["database", "Database"],
+  ["security", "Security"],
+  ["external", "External"],
+  ["danger", "Error / Risk"],
+];
+
+function usedLegendRoles(source, preset, dark, vars) {
+  if (!isFlowchart(source)) return [];
+  const used = new Set();
+  for (const line of String(source || "").split(/\r\n|\r|\n/)) {
+    if (/^\s*%%/.test(line)) continue;
+    for (const m of line.matchAll(/:::([A-Za-z_][A-Za-z0-9_-]*)/g)) used.add(m[1]);
+  }
+  const roles = rolePalettes(preset, dark, vars);
+  const items = [];
+  for (const [id, label] of LEGEND_ROLES) {
+    if (used.has(id) && roles[id]) items.push({ id, label, fill: roles[id].fill, stroke: roles[id].stroke });
+  }
+  return items.length >= 2 ? items : [];
 }
 
-function hexToRgba(hex, alpha) {
-  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || "").trim());
-  if (!m) return undefined;
-  const n = parseInt(m[1], 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+function injectSemanticRoles(source, preset, dark, vars) {
+  if (!isFlowchart(source)) return source;
+  const used = new Set();
+  for (const m of source.matchAll(/:::([A-Za-z_][A-Za-z0-9_-]*)/g)) used.add(m[1]);
+  if (!used.size) return source;
+  const defined = new Set();
+  for (const m of source.matchAll(/^\s*classDef\s+([A-Za-z_][A-Za-z0-9_-]*)\b/gm)) defined.add(m[1]);
+  const roles = rolePalettes(preset, dark, vars);
+  const additions = [];
+  for (const name of used) {
+    if (defined.has(name) || !roles[name]) continue;
+    const r = roles[name];
+    additions.push(`  classDef ${name} fill:${r.fill},stroke:${r.stroke},color:${r.color},stroke-width:${r.sw}`);
+  }
+  return additions.length ? `${source}\n${additions.join("\n")}` : source;
 }
 
-function buildTheme(opts = {}) {
+function buildConfig(opts = {}, useElk = false) {
   const dark = Boolean(opts.dark);
   const v = opts.vars || {};
-  const panel = v.background || (dark ? "#15181d" : "#ffffff");
-  const soft = v.tertiaryColor || v.clusterBkg || (dark ? "#1b1f25" : "#f6f7f9");
-  const strong = v.tertiaryBorderColor || v.clusterBorder || (dark ? "#3a4152" : "#cbd5e1");
-  const ink = v.primaryTextColor || v.textColor || (dark ? "#e7eaf2" : "#1b2030");
+  const preset = typeof opts.theme === "string" ? opts.theme.trim().toLowerCase() : "";
+  const look = opts.look === "sketch" || opts.look === "hand" || opts.look === "handDrawn" || opts.style === "sketch" ? "handDrawn" : "classic";
+
+  const bodyFont = cleanFont(opts.font) || 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const monoFont = cleanFont(opts.mono) || 'ui-monospace, SFMono-Regular, Menlo, monospace';
+  const fontFamily = preset === "arch" ? monoFont : bodyFont;
+  const fontSize = preset === "arch" ? "12.5px" : "13px";
+
+  const panel = v.background || (dark ? "#111419" : "#ffffff");
+  const soft = v.tertiaryColor || v.clusterBkg || (dark ? "#151921" : "#f8fafc");
+  const strong = v.tertiaryBorderColor || v.clusterBorder || (dark ? "#2d3545" : "#cbd5e1");
+  const ink = v.primaryTextColor || v.textColor || (dark ? "#e5e7eb" : "#111827");
   const muted = v.lineColor || (dark ? "#94a3b8" : "#64748b");
   const accent = v.primaryBorderColor || (dark ? "#6f9bff" : "#2563eb");
-  const accentSoft = v.primaryColor || v.mainBkg || (dark ? "#1f2a44" : "#eff4ff");
-  const good = v.doneTaskBorderColor || (dark ? "#34d399" : "#15803d");
-  const goodSoft = v.doneTaskBkgColor || (dark ? "#102d25" : "#ecfdf5");
-  const warn = v.noteBorderColor || (dark ? "#fbbf24" : "#b45309");
-  const warnSoft = v.noteBkgColor || (dark ? "#332812" : "#fffbeb");
-  const bad = v.critBorderColor || (dark ? "#f87171" : "#b91c1c");
-  const badSoft = v.critBkgColor || (dark ? "#351a1d" : "#fef2f2");
 
-  const minimapBg = hexToRgba(soft, 0.92) || (dark ? "rgba(24,28,36,0.92)" : "rgba(246,247,249,0.92)");
-  const minimapViewport = hexToRgba(accent, dark ? 0.3 : 0.22) || "rgba(59,130,246,0.24)";
+  const archDark = preset === "arch" && dark;
+  const bg = archDark ? "#0b1220" : preset === "porcelain" && !dark ? "#f7f5f0" : panel;
+  const clusterBkg = archDark ? "#0d1628" : preset === "porcelain" && !dark ? "#efece4" : soft;
+  const clusterBorder = archDark ? "#1e3a5f" : strong;
+  const lineColor = archDark ? "#60a5fa" : muted;
+  const edgeBg = archDark ? "#0f1a2e" : panel;
+  const edgeBorder = archDark ? "#1e3a5f" : strong;
+  const clusterText = archDark ? "#7dd3fc" : dark ? "#cbd5e1" : "#334155";
+  const r = preset === "arch" ? 5 : preset === "porcelain" ? 10 : Math.max(6, Math.min(10, Math.round(Number(opts.radius) || 8)));
+  const cr = preset === "arch" ? 6 : preset === "porcelain" ? 14 : r + 2;
 
-  const preset = typeof opts.theme === "string" ? opts.theme.trim().toLowerCase() : "";
-  const fontFamily = cleanFont(opts.font);
-  const monoFamily = cleanFont(opts.mono);
-  const edgeStyle = opts.edges === "curved" ? "curved" : opts.edges === "elbow" ? "elbow" : undefined;
-
-  if (preset === "arch" || preset === "arch-light") {
-    const base = preset === "arch-light" ? "arch-light" : dark ? "arch" : "arch-light";
-    return defineTheme(
-      {
-        colors: { background: panel, edgeLabelBg: panel, minimapBg, minimapViewport },
-        ...(monoFamily ? { font: { family: monoFamily, mono: monoFamily } } : {}),
-        ...(edgeStyle ? { edge: { style: edgeStyle } } : {}),
-      },
-      { base, name: "kit-" + base },
-    );
-  }
-
-  if (preset === "fancy") {
-    return defineTheme(
-      {
-        colors: { background: panel, edgeLabelBg: panel, accent, minimapBg, minimapViewport },
-        ...(fontFamily ? { font: { family: fontFamily } } : {}),
-        edge: { style: edgeStyle || "curved" },
-        effects: { gradient: true },
-      },
-      { base: dark ? "fancy" : "light", name: "kit-fancy" },
-    );
-  }
-
-  const r = Number.isFinite(opts.radius) ? Math.max(6, Math.min(12, Math.round(opts.radius))) : 8;
-  return defineTheme(
-    {
-      colors: {
-        background: panel,
-        surface: soft,
-        surfaceStroke: strong,
-        text: ink,
-        textMuted: muted,
-        edge: muted,
-        edgeLabelBg: panel,
-        edgeLabelText: ink,
-        subgraphFill: accentSoft,
-        subgraphStroke: strong,
-        subgraphText: muted,
-        accent,
-        minimapBg,
-        minimapViewport,
-        roles: {
-          accent: { fill: accentSoft, stroke: accent, text: ink },
-          success: { fill: goodSoft, stroke: good, text: ink },
-          warn: { fill: warnSoft, stroke: warn, text: ink },
-          danger: { fill: badSoft, stroke: bad, text: ink },
-        },
-      },
-      radii: { node: r, card: r, label: Math.max(4, Math.min(8, Math.round(r * 0.75))) },
-      font: {
-        ...(fontFamily ? { family: fontFamily } : {}),
-        ...(monoFamily ? { mono: monoFamily } : {}),
-        size: 13.5,
-      },
-      ...(edgeStyle ? { edge: { style: edgeStyle } } : {}),
-    },
-    { base: dark ? "dark" : "light", name: dark ? "kit-dark" : "kit-light" },
-  );
-}
-
-function expandLabelBounds(positioned, theme) {
-  const b = positioned && positioned.bounds;
-  if (!b) return;
-  let x0 = b.x, y0 = b.y, x1 = b.x + b.width, y1 = b.y + b.height;
-  const charW = (theme.tokens.font.size || 13.5) * 0.65;
-  for (const e of positioned.edges || []) {
-    if (!e.label || !e.labelPos) continue;
-    const halfW = Math.max(24, (String(e.label).length * charW) / 2 + 16);
-    x0 = Math.min(x0, e.labelPos.x - halfW);
-    x1 = Math.max(x1, e.labelPos.x + halfW);
-    y0 = Math.min(y0, e.labelPos.y - 16);
-    y1 = Math.max(y1, e.labelPos.y + 16);
-  }
-  positioned.bounds = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-}
-
-// Namespace very-nice-mermaid's fixed <defs> IDs (vnm-arrow, vnm-shadow, …) per diagram instance
-// so multiple inline SVGs on one artifact page never collide on marker or filter URLs.
-function namespaceSvgIds(svg, id) {
-  const prefix = `vnm-${id}-`;
-  return String(svg)
-    .replace(/\bid="vnm-([^"]+)"/g, `id="${prefix}$1"`)
-    .replace(/url\(#vnm-([^)]+)\)/g, `url(#${prefix}$1)`)
-    .replace(/\b((?:xlink:)?href)="#vnm-([^"]+)"/g, `$1="#${prefix}$2"`);
-}
-
-function svgDimensions(svg) {
-  const vb = /viewBox="\s*-?[\d.]+\s+-?[\d.]+\s+([\d.]+)\s+([\d.]+)/.exec(svg);
-  if (vb) return { width: parseFloat(vb[1]), height: parseFloat(vb[2]) };
-  const w = /\bwidth="([\d.]+)/.exec(svg);
-  const h = /\bheight="([\d.]+)/.exec(svg);
-  return { width: w ? parseFloat(w[1]) : 640, height: h ? parseFloat(h[1]) : 360 };
-}
-
-function triggerSvgDownload(svgString, bg, name) {
-  let out = String(svgString || "");
-  if (!/xmlns=/.test(out)) out = out.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
-  if (bg && !/<rect[^>]*width="100%"[^>]*height="100%"/.test(out)) {
-    out = out.replace(/(<svg\b[^>]*>)/, `$1<rect width="100%" height="100%" fill="${bg}"/>`);
-  }
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([out], { type: "image/svg+xml" }));
-  a.download = String(name || "diagram").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".svg";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-
-// Add an SVG download button to seqRuntime / fallback toolbars so every diagram has consistent export.
-function appendSvgButton(root, getSvg, bg, name) {
-  const toolbar = root.querySelector(".vnm-toolbar");
-  if (!toolbar || toolbar.querySelector(".vnm-export-btn")) return;
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.textContent = "SVG";
-  btn.title = "Save as SVG";
-  btn.className = "vnm-export-btn";
-  btn.setAttribute(
-    "style",
-    "height:28px;padding:0 9px;border:1px solid var(--vnm-surface-stroke);border-radius:6px;background:var(--vnm-surface);color:var(--vnm-text);cursor:pointer;font-size:12px;font-weight:600;line-height:1;",
-  );
-  btn.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    const s = getSvg();
-    if (s) triggerSvgDownload(s, bg, name);
-  });
-  toolbar.appendChild(btn);
-}
-
-// Interactive pan/zoom canvas for Mermaid fallback SVGs (ER, gitGraph, quadrant, sequence with Note/alt, …)
-// mirroring VNM's seqRuntime DOM structure (.vnm-viewport, .vnm-world, .vnm-toolbar) for uniform UX.
-function mountFallbackCanvas(root, svg, theme, name, fitPadding) {
-  const size = svgDimensions(svg);
-  const contentW = Math.max(1, size.width);
-  const contentH = Math.max(1, size.height);
-  const pad = Number.isFinite(fitPadding) ? fitPadding : (theme.tokens.spacing.fitPadding || 32);
-  let tx = 0, ty = 0, scale = 1, mode = "none", startX = 0, startY = 0, startTx = 0, startTy = 0;
-
-  root.classList.add("vnm-root");
-  if (getComputedStyle(root).position === "static") root.style.position = "relative";
-  const viewport = document.createElement("div");
-  viewport.className = "vnm-viewport";
-  viewport.setAttribute(
-    "style",
-    "position:absolute;inset:0;overflow:hidden;background:var(--vnm-bg);cursor:grab;touch-action:none;user-select:none;font-family:var(--vnm-font);" + theme.cssVars(),
-  );
-  root.appendChild(viewport);
-
-  const world = document.createElement("div");
-  world.className = "vnm-world";
-  world.setAttribute("style", "position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;");
-  world.innerHTML = svg;
-  const innerSvg = world.querySelector("svg");
-  if (innerSvg) {
-    innerSvg.setAttribute("width", String(contentW));
-    innerSvg.setAttribute("height", String(contentH));
-    innerSvg.style.maxWidth = "none";
-    innerSvg.style.display = "block";
-  }
-  viewport.appendChild(world);
-
-  const clampScale = (v) => Math.max(0.2, Math.min(4, v));
-  const applyTransform = () => { world.style.transform = `translate(${tx}px,${ty}px) scale(${scale})`; };
-  const fit = () => {
-    const vw = viewport.clientWidth || 800;
-    const vh = viewport.clientHeight || 400;
-    scale = clampScale(Math.min(1, (vw - pad * 2) / contentW, (vh - pad * 2) / contentH));
-    tx = (vw - contentW * scale) / 2;
-    ty = (vh - contentH * scale) / 2;
-    applyTransform();
+  const themeVariables = {
+    ...v,
+    darkMode: dark,
+    fontFamily,
+    fontSize,
+    background: bg,
+    primaryColor: v.primaryColor || (dark ? "#181c23" : "#ffffff"),
+    primaryTextColor: ink,
+    primaryBorderColor: preset === "arch" ? (dark ? "#38bdf8" : accent) : (v.primaryBorderColor || strong),
+    lineColor,
+    secondaryColor: soft,
+    tertiaryColor: soft,
+    clusterBkg,
+    clusterBorder,
+    edgeLabelBackground: edgeBg,
+    textColor: ink,
+    titleColor: ink,
   };
-  const zoomAt = (cx, cy, next) => {
-    const wx = (cx - tx) / scale, wy = (cy - ty) / scale;
-    scale = clampScale(next);
-    tx = cx - wx * scale;
-    ty = cy - wy * scale;
-    applyTransform();
-  };
-  const zoomBy = (factor) => zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, scale * factor);
 
-  const toolbar = document.createElement("div");
-  toolbar.className = "vnm-toolbar";
-  toolbar.setAttribute("style", "position:absolute;left:12px;top:12px;display:flex;gap:6px;");
-  const mkBtn = (label, title, on) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = label;
-    btn.title = title;
-    btn.setAttribute("style", "width:28px;height:28px;border:1px solid var(--vnm-surface-stroke);border-radius:6px;background:var(--vnm-surface);color:var(--vnm-text);cursor:pointer;font-size:15px;line-height:1;");
-    btn.addEventListener("click", (ev) => { ev.stopPropagation(); on(); });
-    toolbar.appendChild(btn);
-  };
-  mkBtn("\u2922", "Fit to view", fit);
-  mkBtn("+", "Zoom in", () => zoomBy(1.2));
-  mkBtn("\u2212", "Zoom out", () => zoomBy(1 / 1.2));
-  viewport.appendChild(toolbar);
-  appendSvgButton(root, () => svg, theme.tokens.colors.background, name);
-
-  const onDown = (ev) => {
-    if (ev.target && ev.target.closest && ev.target.closest(".vnm-toolbar")) return;
-    mode = "pan"; startX = ev.clientX; startY = ev.clientY; startTx = tx; startTy = ty;
-    viewport.style.cursor = "grabbing";
-    try { viewport.setPointerCapture(ev.pointerId); } catch {}
-  };
-  const onMove = (ev) => {
-    if (mode !== "pan") return;
-    tx = startTx + (ev.clientX - startX);
-    ty = startTy + (ev.clientY - startY);
-    applyTransform();
-  };
-  const onUp = (ev) => {
-    viewport.style.cursor = "grab";
-    try { viewport.releasePointerCapture(ev.pointerId); } catch {}
-    mode = "none";
-  };
-  const onWheel = (ev) => {
-    ev.preventDefault();
-    const rect = viewport.getBoundingClientRect();
-    zoomAt(ev.clientX - rect.left, ev.clientY - rect.top, scale * (ev.deltaY < 0 ? 1.1 : 1 / 1.1));
-  };
-  viewport.addEventListener("pointerdown", onDown);
-  viewport.addEventListener("pointermove", onMove);
-  viewport.addEventListener("pointerup", onUp);
-  viewport.addEventListener("wheel", onWheel, { passive: false });
-
-  if (viewport.clientWidth === 0) requestAnimationFrame(fit);
-  else fit();
+  // Passed into mermaid.initialize({ themeCSS }) BEFORE measurement so foreignObjects fit exact styling!
+  const themeCSS = [
+    `.cluster rect { rx: ${cr}px; ry: ${cr}px; stroke-dasharray: ${preset === "porcelain" || preset === "linear" ? "none" : "4 3"}; }`,
+    `.node rect, .node polygon { rx: ${r}px; ry: ${r}px; }`,
+    `.edgeLabel .labelBkg { background: ${edgeBg} !important; border: 1px solid ${edgeBorder}; border-radius: ${preset === "linear" ? "999px" : "6px"}; padding: 1px 6px; font-size: 11.5px; color: ${clusterText}; }`,
+    `.edgeLabel .labelBkg:empty { display: none; }`,
+    `.edgeLabel foreignObject { overflow: visible; }`,
+    `.cluster-label foreignObject { overflow: visible; }`,
+    `.cluster-label .nodeLabel { font-weight: 600; font-size: 12px; color: ${clusterText}; white-space: nowrap; }`,
+  ].join("\n");
 
   return {
-    width: contentW,
-    height: contentH,
-    fit,
-    zoomIn: () => zoomBy(1.2),
-    zoomOut: () => zoomBy(1 / 1.2),
-    resetLayout: fit,
-    svg: () => svg,
-    destroy() {
-      viewport.removeEventListener("pointerdown", onDown);
-      viewport.removeEventListener("pointermove", onMove);
-      viewport.removeEventListener("pointerup", onUp);
-      viewport.removeEventListener("wheel", onWheel);
-      viewport.remove();
+    preset,
+    dark,
+    bg,
+    edgeColor: lineColor,
+    textColor: ink,
+    surface: dark ? "#181c23" : "#ffffff",
+    surfaceStroke: strong,
+    fontFamily,
+    blueprintGrid: archDark,
+    mermaidConfig: {
+      startOnLoad: false,
+      securityLevel: "loose",
+      theme: "base",
+      darkMode: dark,
+      look,
+      layout: useElk ? "elk" : "dagre",
+      fontFamily,
+      themeVariables,
+      themeCSS,
+      flowchart: {
+        htmlLabels: true,
+        curve: "basis",
+        nodeSpacing: 32,
+        rankSpacing: 44,
+        padding: 16,
+        wrappingWidth: 280,
+      },
+      elk: {
+        mergeEdges: false,
+        nodePlacementStrategy: "BRANDES_KOEPF",
+      },
+      sequence: { mirrorActors: false, showSequenceNumbers: false },
+      gantt: { useWidth: 960 },
     },
   };
 }
@@ -392,10 +319,8 @@ function mountFallbackCanvas(root, svg, theme, name, fitPadding) {
 function failure(error) {
   const message = String((error && (error.str || error.message)) || error || "Unknown error");
   const hash = error && error.hash;
-  const diag = error && Array.isArray(error.diagnostics) ? error.diagnostics[0] : null;
   const line =
     (error && error.line) ||
-    (diag && diag.line) ||
     (/\bline (\d+)/i.exec(message) || [])[1] ||
     (hash && hash.loc ? hash.loc.first_line : undefined);
   const out = new Error(message.replace(/^Error:\s*/, ""));
@@ -403,224 +328,515 @@ function failure(error) {
   return out;
 }
 
-function validateFlowchart(source) {
-  const model = parseFlowchart(source);
-  const fatal = model.warnings.find((w) => FATAL_PARSE_CODES.has(w.code));
-  if (fatal) {
-    const err = new Error(fatal.message);
-    err.line = fatal.line;
-    throw err;
-  }
-  if (model.nodes.length === 0) {
-    const first = model.warnings[0];
-    const err = new Error(first ? first.message : "No diagram nodes found");
-    if (first?.line) err.line = first.line;
-    throw err;
-  }
-  return model;
+function svgDimensions(svg) {
+  const vb = /viewBox="\s*(-?[\d.]+)\s+(-?[\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(svg);
+  if (vb) return { x: parseFloat(vb[1]), y: parseFloat(vb[2]), width: parseFloat(vb[3]), height: parseFloat(vb[4]) };
+  const w = /\bwidth="([\d.]+)/.exec(svg);
+  const h = /\bheight="([\d.]+)/.exec(svg);
+  return { x: 0, y: 0, width: w ? parseFloat(w[1]) : 640, height: h ? parseFloat(h[1]) : 360 };
 }
 
-async function renderFallback(source, opts, theme, id) {
-  const mermaid = await loadMermaid();
-  const mapped = toMermaidTheme(theme);
-  const dark = Boolean(opts.dark);
-  // Published artifacts with older kit.js (and kit.js for ER/gantt/pie/gitGraph/xyChart) pass full
-  // Mermaid themeVariables in opts.vars; merge them over VNM's mapped tokens so all chart types match.
-  const themeVariables = {
-    ...mapped.themeVariables,
-    ...(opts.vars || {}),
-    darkMode: dark,
-    fontFamily: opts.font || mapped.fontFamily,
-  };
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: "loose",
-    theme: "base",
-    darkMode: dark,
-    themeVariables,
-    fontFamily: opts.font || mapped.fontFamily,
-    look: resolveRenderStyle(opts) === "sketch" ? "handDrawn" : "classic",
-    flowchart: { curve: "basis", padding: 12, htmlLabels: true },
-    sequence: { mirrorActors: false, showSequenceNumbers: false },
-    gantt: { useWidth: 960 },
-  });
-  const mmdId = "kit-mmd-" + id;
-  try {
-    const res = await mermaid.render(mmdId, source);
-    return res.svg;
-  } catch (e) {
-    document.getElementById("d" + mmdId)?.remove();
-    throw failure(e);
+// Live DOM safety net: if any browser/OS font renders wider than Mermaid's measured foreignObject,
+// widen the foreignObject (and its enclosing node rect) symmetrically so zero characters clip.
+function fixForeignObjects(svgEl) {
+  if (!svgEl || typeof svgEl.querySelectorAll !== "function") return;
+  for (const el of svgEl.querySelectorAll("g.edgeLabel")) {
+    if (!(el.textContent || "").trim()) el.style.display = "none";
   }
+  let adjusted = false;
+  for (const fo of svgEl.querySelectorAll("foreignObject")) {
+    const inner = fo.firstElementChild;
+    if (!inner || !inner.textContent || !inner.textContent.trim()) continue;
+    const foW = parseFloat(fo.getAttribute("width") || "0");
+    const foH = parseFloat(fo.getAttribute("height") || "0");
+    const sW = Math.ceil(inner.scrollWidth);
+    const sH = Math.ceil(inner.scrollHeight);
+    if (sW > foW + 1) {
+      const targetW = sW + 10;
+      const delta = targetW - foW;
+      fo.setAttribute("width", String(targetW));
+      const lblG = fo.closest("g.label");
+      if (lblG) {
+        const tr = /translate\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)/.exec(lblG.getAttribute("transform") || "");
+        if (tr) lblG.setAttribute("transform", `translate(${(parseFloat(tr[1]) - delta / 2).toFixed(2)}, ${tr[2]})`);
+      }
+      const nodeG = fo.closest("g.node");
+      if (nodeG) {
+        const rect = nodeG.querySelector(":scope > rect.basic, :scope > rect");
+        if (rect) {
+          const rx = parseFloat(rect.getAttribute("x") || "0");
+          const rw = parseFloat(rect.getAttribute("width") || "0");
+          if (rw > 0 && targetW + 20 > rw) {
+            const grow = targetW + 24 - rw;
+            rect.setAttribute("x", (rx - grow / 2).toFixed(2));
+            rect.setAttribute("width", (rw + grow).toFixed(2));
+            adjusted = true;
+          }
+        }
+      }
+    }
+    if (sH > foH + 1) {
+      fo.setAttribute("height", String(sH + 4));
+    }
+  }
+  if (adjusted) {
+    try {
+      const bb = svgEl.getBBox();
+      if (bb.width > 0 && bb.height > 0) {
+        const pad = 12;
+        svgEl.setAttribute("viewBox", `${(bb.x - pad).toFixed(1)} ${(bb.y - pad).toFixed(1)} ${(bb.width + pad * 2).toFixed(1)} ${(bb.height + pad * 2).toFixed(1)}`);
+      }
+    } catch {}
+  }
+}
+
+function triggerDownload(blob, filename) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+function safeName(name, ext) {
+  return (String(name || "diagram").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "diagram") + "." + ext;
+}
+
+function exportSvg(svgEl, bg, name) {
+  const clone = svgEl.cloneNode(true);
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  let out = new XMLSerializer().serializeToString(clone);
+  if (bg && !/<rect[^>]*width="100%"[^>]*height="100%"/.test(out)) {
+    out = out.replace(/(<svg\b[^>]*>)/, `$1<rect width="100%" height="100%" fill="${bg}"/>`);
+  }
+  triggerDownload(new Blob([out], { type: "image/svg+xml" }), safeName(name, "svg"));
+}
+
+async function exportPng(svgEl, bg, name) {
+  const size = svgDimensions(svgEl.outerHTML);
+  const scale = Math.min(2, Math.max(1, 2400 / Math.max(size.width, size.height, 1)));
+  const clone = svgEl.cloneNode(true);
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("width", String(size.width));
+  clone.setAttribute("height", String(size.height));
+  const dataUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+  const img = new Image();
+  img.decoding = "sync";
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = dataUrl; });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(size.width * scale);
+  canvas.height = Math.ceil(size.height * scale);
+  const ctx = canvas.getContext("2d");
+  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  ctx.scale(scale, scale);
+  ctx.drawImage(img, 0, 0, size.width, size.height);
+  const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
+  if (blob) triggerDownload(blob, safeName(name, "png"));
+}
+
+function mountCanvas(root, svgText, cfg, opts = {}, legendRoles = []) {
+  root.classList.add("vnm-root");
+  if (getComputedStyle(root).position === "static") root.style.position = "relative";
+
+  const viewport = document.createElement("div");
+  viewport.className = "vnm-viewport";
+  const bgGrid = cfg.blueprintGrid
+    ? "background-image:linear-gradient(rgba(56,189,248,0.06) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,0.06) 1px,transparent 1px);background-size:24px 24px;"
+    : "";
+  viewport.setAttribute(
+    "style",
+    `position:absolute;inset:0;overflow:hidden;background-color:${cfg.bg};${bgGrid}cursor:grab;touch-action:none;user-select:none;font-family:${cfg.fontFamily};--vnm-surface:${cfg.surface};--vnm-surface-stroke:${cfg.surfaceStroke};--vnm-text:${cfg.textColor};--vnm-edge:${cfg.edgeColor};`,
+  );
+  root.appendChild(viewport);
+
+  const world = document.createElement("div");
+  world.className = "vnm-world";
+  world.setAttribute("style", "position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;");
+  world.innerHTML = svgText;
+  viewport.appendChild(world);
+
+  const innerSvg = world.querySelector("svg");
+  if (innerSvg) {
+    innerSvg.style.maxWidth = "none";
+    innerSvg.style.display = "block";
+    fixForeignObjects(innerSvg);
+  }
+  const size = svgDimensions(innerSvg ? innerSvg.outerHTML : svgText);
+  const contentW = Math.max(1, size.width);
+  const contentH = Math.max(1, size.height);
+  if (innerSvg) {
+    innerSvg.setAttribute("width", String(contentW));
+    innerSvg.setAttribute("height", String(contentH));
+  }
+
+  const pad = Number.isFinite(opts.fitPadding) ? opts.fitPadding : 28;
+  const topBarPad = 50;
+  const hasLegend = Array.isArray(legendRoles) && legendRoles.length >= 2;
+  const botPad = 24;
+  let tx = 0, ty = 0, scale = 1, mode = "none", startX = 0, startY = 0, startTx = 0, startTy = 0;
+
+  const clampScale = (v) => Math.max(0.15, Math.min(4, v));
+  const isMax = () => Boolean(root.closest(".kit-dg-max"));
+  let legend = null;
+  const syncLegendVisibility = () => {
+    if (!legend) return;
+    const vw = viewport.clientWidth || root.clientWidth || 0;
+    legend.style.display = vw >= 740 || isMax() ? "inline-flex" : "none";
+  };
+  const readout = document.createElement("span");
+  readout.className = "vnm-zoom-pct";
+  readout.setAttribute("style", "display:inline-flex;align-items:center;flex:none;height:28px;padding:0 7px;border:1px solid var(--vnm-surface-stroke);border-radius:6px;background:var(--vnm-surface);color:var(--vnm-text);font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;opacity:.85;");
+
+  const applyTransform = () => {
+    world.style.transform = `translate(${tx}px,${ty}px) scale(${scale})`;
+    readout.textContent = `${Math.round(scale * 100)}%`;
+  };
+
+  // Fit-to-width + auto-height on desktop inline; fit-all inside fullscreen or narrow phones.
+  const fitWidth = () => {
+    syncLegendVisibility();
+    const vw = viewport.clientWidth || root.clientWidth || 800;
+    const mobile = window.innerWidth <= 640;
+    const full = isMax();
+    if (full) return fitAll();
+    const s = clampScale(Math.min(1, (vw - pad * 2) / contentW));
+    if (!mobile) {
+      const desired = Math.min(1560, Math.max(280, Math.ceil(contentH * s + topBarPad + botPad)));
+      root.style.setProperty("--dg-h", desired + "px");
+    }
+    const vh = viewport.clientHeight || root.clientHeight || 400;
+    scale = mobile ? clampScale(Math.min(1, (vw - 16) / contentW, (vh - topBarPad - 16) / contentH)) : s;
+    tx = (vw - contentW * scale) / 2;
+    const availH = vh - topBarPad - botPad;
+    ty = contentH * scale <= availH ? topBarPad + (availH - contentH * scale) / 2 : topBarPad;
+    applyTransform();
+  };
+
+  const fitAll = () => {
+    syncLegendVisibility();
+    const vw = viewport.clientWidth || 800;
+    const vh = viewport.clientHeight || 400;
+    scale = clampScale(Math.min(1, (vw - pad * 2) / contentW, (vh - topBarPad - botPad) / contentH));
+    tx = (vw - contentW * scale) / 2;
+    ty = topBarPad + (vh - topBarPad - botPad - contentH * scale) / 2;
+    applyTransform();
+  };
+
+  const zoom100 = () => {
+    const vw = viewport.clientWidth || 800;
+    scale = 1;
+    tx = Math.min(pad, (vw - contentW) / 2);
+    ty = topBarPad;
+    applyTransform();
+  };
+
+  const zoomAt = (cx, cy, next) => {
+    const wx = (cx - tx) / scale;
+    const wy = (cy - ty) / scale;
+    scale = clampScale(next);
+    tx = cx - wx * scale;
+    ty = cy - wy * scale;
+    applyTransform();
+  };
+  const zoomBy = (factor) => zoomAt((viewport.clientWidth || 800) / 2, (viewport.clientHeight || 400) / 2, scale * factor);
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "vnm-toolbar";
+  toolbar.setAttribute("style", "position:absolute;left:12px;top:12px;display:flex;align-items:center;gap:6px;max-width:calc(100% - 96px);");
+  const mkBtn = (label, title, on, extraCls = "", wide = false) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = label;
+    btn.title = title;
+    if (extraCls) btn.className = extraCls;
+    btn.setAttribute(
+      "style",
+      `${wide ? "padding:0 9px;" : "width:28px;"}flex:none;height:28px;border:1px solid var(--vnm-surface-stroke);border-radius:6px;background:var(--vnm-surface);color:var(--vnm-text);cursor:pointer;font-size:${wide ? "12px;font-weight:600" : "15px"};line-height:1;`,
+    );
+    btn.addEventListener("click", (ev) => { ev.stopPropagation(); on(); });
+    toolbar.appendChild(btn);
+  };
+  mkBtn("\u2922", "Fit to width", fitWidth);
+  mkBtn("100%", "Actual size (100%)", zoom100, "vnm-export-btn", true);
+  mkBtn("+", "Zoom in", () => zoomBy(1.25));
+  mkBtn("\u2212", "Zoom out", () => zoomBy(1 / 1.25));
+  toolbar.appendChild(readout);
+  mkBtn("SVG", "Save as SVG", () => innerSvg && exportSvg(innerSvg, cfg.bg, opts.name), "vnm-export-btn", true);
+  mkBtn("PNG", "Save as PNG", () => innerSvg && exportPng(innerSvg, cfg.bg, opts.name), "vnm-export-btn", true);
+
+  if (hasLegend) {
+    legend = document.createElement("div");
+    legend.className = "vnm-role-legend";
+    legend.setAttribute("aria-label", "Diagram role legend");
+    legend.setAttribute(
+      "style",
+      "display:inline-flex;align-items:center;gap:10px;min-width:0;margin-left:6px;height:28px;box-sizing:border-box;padding:0 10px;border:1px solid var(--vnm-surface-stroke);border-radius:6px;background:color-mix(in srgb,var(--vnm-surface) 92%,transparent);backdrop-filter:blur(6px);color:var(--vnm-text);font-size:11px;font-weight:500;line-height:1;white-space:nowrap;overflow:hidden;pointer-events:none;",
+    );
+    for (const role of legendRoles) {
+      const item = document.createElement("span");
+      item.className = "vnm-role-item";
+      item.dataset.role = role.id;
+      item.setAttribute("style", "display:inline-flex;align-items:center;gap:5px;white-space:nowrap;");
+      const swatch = document.createElement("span");
+      swatch.className = "vnm-role-swatch";
+      swatch.setAttribute(
+        "style",
+        `display:inline-block;width:8px;height:8px;border-radius:3px;background:${role.fill};border:1.5px solid ${role.stroke};flex:none;`,
+      );
+      item.appendChild(swatch);
+      item.appendChild(document.createTextNode(role.label));
+      legend.appendChild(item);
+    }
+    toolbar.appendChild(legend);
+  }
+  viewport.appendChild(toolbar);
+
+  const activePointers = new Map();
+  let pinchDist = 0, pinchScale = 1, pinchWx = 0, pinchWy = 0, pinchViaTouch = false;
+  let gestureScale = 1, gestureWx = 0, gestureWy = 0;
+
+  const beginPinch = (x1, y1, x2, y2) => {
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    if (dist < 4) return;
+    const rect = viewport.getBoundingClientRect();
+    const mx = (x1 + x2) / 2 - rect.left;
+    const my = (y1 + y2) / 2 - rect.top;
+    mode = "pinch";
+    pinchDist = dist;
+    pinchScale = scale;
+    pinchWx = (mx - tx) / scale;
+    pinchWy = (my - ty) / scale;
+    viewport.style.cursor = "grab";
+  };
+
+  const updatePinch = (x1, y1, x2, y2) => {
+    if (mode !== "pinch" || pinchDist < 4) return;
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    if (dist < 4) return;
+    const rect = viewport.getBoundingClientRect();
+    const mx = (x1 + x2) / 2 - rect.left;
+    const my = (y1 + y2) / 2 - rect.top;
+    scale = clampScale(pinchScale * (dist / pinchDist));
+    tx = mx - pinchWx * scale;
+    ty = my - pinchWy * scale;
+    applyTransform();
+  };
+
+  const onDown = (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest(".vnm-toolbar")) return;
+    if (ev.pointerType === "touch") {
+      activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (activePointers.size >= 2) {
+        if (!pinchViaTouch) {
+          const [a, b] = [...activePointers.values()];
+          beginPinch(a.x, a.y, b.x, b.y);
+        }
+        return;
+      }
+    }
+    mode = "pan"; startX = ev.clientX; startY = ev.clientY; startTx = tx; startTy = ty;
+    viewport.style.cursor = "grabbing";
+    try { viewport.setPointerCapture(ev.pointerId); } catch {}
+  };
+  const onMove = (ev) => {
+    if (ev.pointerType === "touch" && activePointers.has(ev.pointerId)) {
+      activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (activePointers.size >= 2) {
+        if (!pinchViaTouch) {
+          const [a, b] = [...activePointers.values()];
+          if (mode !== "pinch") beginPinch(a.x, a.y, b.x, b.y);
+          else updatePinch(a.x, a.y, b.x, b.y);
+        }
+        return;
+      }
+    }
+    if (mode !== "pan") return;
+    tx = startTx + (ev.clientX - startX);
+    ty = startTy + (ev.clientY - startY);
+    applyTransform();
+  };
+  const onUp = (ev) => {
+    if (ev.pointerType === "touch") {
+      activePointers.delete(ev.pointerId);
+      if (activePointers.size < 2 && mode === "pinch" && !pinchViaTouch) {
+        pinchDist = 0;
+        mode = "none";
+        return;
+      }
+    }
+    if (mode !== "pan") return;
+    viewport.style.cursor = "grab";
+    try { viewport.releasePointerCapture(ev.pointerId); } catch {}
+    mode = "none";
+  };
+
+  const onTouchStart = (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest(".vnm-toolbar")) return;
+    if (ev.touches.length >= 2) {
+      ev.preventDefault();
+      pinchViaTouch = true;
+      const [a, b] = [ev.touches[0], ev.touches[1]];
+      beginPinch(a.clientX, a.clientY, b.clientX, b.clientY);
+    }
+  };
+  const onTouchMove = (ev) => {
+    if (ev.touches.length >= 2) {
+      ev.preventDefault();
+      pinchViaTouch = true;
+      const [a, b] = [ev.touches[0], ev.touches[1]];
+      if (mode !== "pinch") beginPinch(a.clientX, a.clientY, b.clientX, b.clientY);
+      else updatePinch(a.clientX, a.clientY, b.clientX, b.clientY);
+    }
+  };
+  const onTouchEnd = (ev) => {
+    if (ev.touches.length < 2 && pinchViaTouch) {
+      pinchViaTouch = false;
+      pinchDist = 0;
+      mode = "none";
+    }
+  };
+
+  const onGestureStart = (ev) => {
+    ev.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    const cx = (Number.isFinite(ev.clientX) ? ev.clientX : rect.left + rect.width / 2) - rect.left;
+    const cy = (Number.isFinite(ev.clientY) ? ev.clientY : rect.top + rect.height / 2) - rect.top;
+    gestureScale = scale;
+    gestureWx = (cx - tx) / scale;
+    gestureWy = (cy - ty) / scale;
+  };
+  const onGestureChange = (ev) => {
+    ev.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    const cx = (Number.isFinite(ev.clientX) ? ev.clientX : rect.left + rect.width / 2) - rect.left;
+    const cy = (Number.isFinite(ev.clientY) ? ev.clientY : rect.top + rect.height / 2) - rect.top;
+    scale = clampScale(gestureScale * (ev.scale || 1));
+    tx = cx - gestureWx * scale;
+    ty = cy - gestureWy * scale;
+    applyTransform();
+  };
+
+  const onWheel = (ev) => {
+    ev.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    const dy = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * 100 : ev.deltaY;
+    const factor = (ev.ctrlKey || ev.metaKey) && Math.abs(dy) < 40
+      ? Math.exp(-dy * 0.01)
+      : (dy < 0 ? 1.14 : 1 / 1.14);
+    zoomAt(ev.clientX - rect.left, ev.clientY - rect.top, scale * factor);
+  };
+  viewport.addEventListener("pointerdown", onDown);
+  viewport.addEventListener("pointermove", onMove);
+  viewport.addEventListener("pointerup", onUp);
+  viewport.addEventListener("pointercancel", onUp);
+  viewport.addEventListener("touchstart", onTouchStart, { passive: false });
+  viewport.addEventListener("touchmove", onTouchMove, { passive: false });
+  viewport.addEventListener("touchend", onTouchEnd);
+  viewport.addEventListener("touchcancel", onTouchEnd);
+  viewport.addEventListener("gesturestart", onGestureStart, { passive: false });
+  viewport.addEventListener("gesturechange", onGestureChange, { passive: false });
+  viewport.addEventListener("wheel", onWheel, { passive: false });
+
+  let lastW = viewport.clientWidth;
+  let ro = null;
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(() => {
+      const w = viewport.clientWidth;
+      if (w > 0 && Math.abs(w - lastW) > 12) {
+        lastW = w;
+        fitWidth();
+      }
+    });
+    ro.observe(viewport);
+  }
+
+  fitWidth();
+  requestAnimationFrame(fitWidth);
+
+  return {
+    width: contentW,
+    height: contentH,
+    fit: fitWidth,
+    fitAll,
+    zoomIn: () => zoomBy(1.25),
+    zoomOut: () => zoomBy(1 / 1.25),
+    resetLayout: fitWidth,
+    svg: () => (innerSvg ? new XMLSerializer().serializeToString(innerSvg) : svgText),
+    destroy() {
+      if (ro) { try { ro.disconnect(); } catch {} ro = null; }
+      viewport.removeEventListener("pointerdown", onDown);
+      viewport.removeEventListener("pointermove", onMove);
+      viewport.removeEventListener("pointerup", onUp);
+      viewport.removeEventListener("pointercancel", onUp);
+      viewport.removeEventListener("touchstart", onTouchStart);
+      viewport.removeEventListener("touchmove", onTouchMove);
+      viewport.removeEventListener("touchend", onTouchEnd);
+      viewport.removeEventListener("touchcancel", onTouchEnd);
+      viewport.removeEventListener("gesturestart", onGestureStart);
+      viewport.removeEventListener("gesturechange", onGestureChange);
+      viewport.removeEventListener("wheel", onWheel);
+      viewport.remove();
+    },
+  };
+}
+
+function prepareSource(source, cfg, opts) {
+  let text = String(source || "");
+  if (isFlowchart(text)) {
+    text = normalizeFlowchartNewlines(text);
+    text = injectSemanticRoles(text, cfg.preset, cfg.dark, opts.vars || {});
+  }
+  return text;
 }
 
 export function parse(source) {
   return serial(async () => {
-    const text = String(source);
-    const c = await classify(text);
-    if (c.renderer === "flowchart") {
-      try {
-        validateFlowchart(normalizeFlowchartNewlines(text));
-        return { type: "flowchart" };
-      } catch (e) {
-        throw failure(e);
-      }
-    }
+    const raw = String(source || "");
+    const text = isFlowchart(raw) ? normalizeFlowchartNewlines(raw) : raw;
     try {
-      const mermaid = await loadMermaid();
       const r = await mermaid.parse(text);
-      return { type: (r && r.diagramType) || c.type };
+      return { type: (r && r.diagramType) || (isFlowchart(raw) ? "flowchart" : "mermaid") };
     } catch (e) {
       throw failure(e);
     }
   });
 }
 
+async function renderSvgCore(source, opts = {}) {
+  const useElk = wantsElk(source, opts);
+  if (useElk) await ensureElk();
+  const id = ++seq;
+  const cfg = buildConfig(opts, useElk);
+  const legendRoles = usedLegendRoles(source, cfg.preset, cfg.dark, opts.vars || {});
+  const text = prepareSource(source, cfg, opts);
+  mermaid.initialize(cfg.mermaidConfig);
+  const mmdId = "kit-mmd-" + id;
+  try {
+    const res = await mermaid.render(mmdId, text);
+    return { svg: res.svg, type: res.diagramType || (isFlowchart(source) ? "flowchart" : "mermaid"), cfg, legendRoles };
+  } catch (e) {
+    if (typeof document !== "undefined") document.getElementById("d" + mmdId)?.remove();
+    throw failure(e);
+  }
+}
+
 export function render(source, opts = {}) {
   return serial(async () => {
-    const text = String(source);
-    const id = ++seq;
-    const theme = buildTheme(opts);
-    const style = resolveRenderStyle(opts);
-    const bridges = typeof opts.bridges === "boolean" ? opts.bridges : undefined;
-    const c = await classify(text);
-
-    try {
-      if (c.renderer === "flowchart") {
-        const flow = normalizeFlowchartNewlines(text);
-        validateFlowchart(flow);
-        const svg = renderSvg(flow, { theme, background: "transparent", style, bridges });
-        return { svg: namespaceSvgIds(svg, id), type: "flowchart" };
-      }
-
-      if (c.renderer === "sequence" && !sequenceNeedsFallback(text)) {
-        const model = await readSequenceModel(text);
-        const layout = layoutSequence(model, { theme });
-        const svg = renderSequenceSvg(layout, theme, "transparent", style);
-        return { svg: namespaceSvgIds(svg, id), type: "sequence" };
-      }
-
-      if (c.renderer === "class" && !classNeedsFallback(text)) {
-        const model = await readClassModel(text);
-        const layout = layoutClass(model, { theme, bridges });
-        expandLabelBounds(layout.model, theme);
-        const svg = renderClassSvg(layout, theme, "transparent", style);
-        return { svg: namespaceSvgIds(svg, id), type: "class" };
-      }
-
-      if (c.renderer === "state" && !stateNeedsFallback(text)) {
-        const model = await readStateModel(text);
-        const layout = layoutState(model, { theme, bridges });
-        expandLabelBounds(layout.model, theme);
-        const svg = renderStateSvg(layout, theme, "transparent", style);
-        return { svg: namespaceSvgIds(svg, id), type: "state" };
-      }
-
-      const svg = await renderFallback(text, opts, theme, id);
-      return { svg, type: c.detected || c.type };
-    } catch (e) {
-      throw failure(e);
-    }
+    const { svg, type } = await renderSvgCore(source, opts);
+    return { svg, type };
   });
 }
 
 export function mount(el, source, opts = {}) {
   return serial(async () => {
-    const text = String(source);
-    const id = ++seq;
-    const theme = buildTheme(opts);
-    const style = resolveRenderStyle(opts);
-    const bridges = typeof opts.bridges === "boolean" ? opts.bridges : undefined;
-    const minimap = opts.minimap !== false;
-    const fitPadding = Number.isFinite(opts.fitPadding) ? opts.fitPadding : undefined;
-    const mountOpts = { theme, style, bridges, persist: false, minimap, ...(fitPadding != null ? { fitPadding } : {}) };
-    const c = await classify(text);
-
     el.innerHTML = "";
     try {
-      if (c.renderer === "flowchart") {
-        const flow = normalizeFlowchartNewlines(text);
-        const parsed = validateFlowchart(flow);
-        const positioned = layoutFlowchart(parsed, { theme, bridges });
-        const handle = mountVnm(el, flow, mountOpts);
-        return {
-          type: "flowchart",
-          interactive: true,
-          width: positioned.bounds.width,
-          height: positioned.bounds.height,
-          fit: () => handle.fit(),
-          zoomIn: () => handle.zoomIn(),
-          zoomOut: () => handle.zoomOut(),
-          resetLayout: () => handle.resetLayout(),
-          svg: () => handle.toSvgString(),
-          destroy: () => handle.destroy(),
-        };
-      }
-
-      if (c.renderer === "sequence" && !sequenceNeedsFallback(text)) {
-        const model = await readSequenceModel(text);
-        const layout = layoutSequence(model, { theme });
-        const handle = mountSequence(el, layout, theme, { style, minimap, ...(fitPadding != null ? { fitPadding } : {}) });
-        const innerSvg = el.querySelector(".vnm-world svg");
-        if (innerSvg) innerSvg.outerHTML = namespaceSvgIds(innerSvg.outerHTML, id);
-        const getSvg = () => renderSequenceSvg(layout, theme, "transparent", style);
-        appendSvgButton(el, getSvg, theme.tokens.colors.background, opts.name);
-        return {
-          type: "sequence",
-          interactive: true,
-          width: layout.bounds.width,
-          height: layout.bounds.height,
-          fit: () => handle.fit(),
-          zoomIn: () => handle.zoomIn(),
-          zoomOut: () => handle.zoomOut(),
-          resetLayout: () => handle.fit(),
-          svg: getSvg,
-          destroy: () => handle.destroy(),
-        };
-      }
-
-      if (c.renderer === "class" && !classNeedsFallback(text)) {
-        const model = await readClassModel(text);
-        const layout = layoutClass(model, { theme, bridges });
-        expandLabelBounds(layout.model, theme);
-        const handle = mountClass(el, layout, theme, { style, bridges, persist: false, minimap, ...(fitPadding != null ? { fitPadding } : {}) });
-        return {
-          type: "class",
-          interactive: true,
-          width: layout.model.bounds.width,
-          height: layout.model.bounds.height,
-          fit: () => handle.fit(),
-          zoomIn: () => handle.zoomIn(),
-          zoomOut: () => handle.zoomOut(),
-          resetLayout: () => handle.resetLayout(),
-          svg: () => handle.toSvgString(),
-          destroy: () => handle.destroy(),
-        };
-      }
-
-      if (c.renderer === "state" && !stateNeedsFallback(text)) {
-        const model = await readStateModel(text);
-        const layout = layoutState(model, { theme, bridges });
-        expandLabelBounds(layout.model, theme);
-        const handle = mountState(el, layout, theme, { style, bridges, persist: false, minimap, ...(fitPadding != null ? { fitPadding } : {}) });
-        return {
-          type: "state",
-          interactive: true,
-          width: layout.model.bounds.width,
-          height: layout.model.bounds.height,
-          fit: () => handle.fit(),
-          zoomIn: () => handle.zoomIn(),
-          zoomOut: () => handle.zoomOut(),
-          resetLayout: () => handle.resetLayout(),
-          svg: () => handle.toSvgString(),
-          destroy: () => handle.destroy(),
-        };
-      }
-
-      const svg = await renderFallback(text, opts, theme, id);
-      const canvas = mountFallbackCanvas(el, svg, theme, opts.name, fitPadding);
+      const { svg, type, cfg, legendRoles } = await renderSvgCore(source, opts);
+      const canvas = mountCanvas(el, svg, cfg, opts, legendRoles);
       return {
-        type: c.detected || c.type,
+        type,
         interactive: true,
         ...canvas,
       };

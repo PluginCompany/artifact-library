@@ -46,13 +46,13 @@
                            on the artifact server upgraded to Shiki (230+ languages, VS Code grammars), diffs too.
                            data-numbers (data-start="12") shows line numbers, data-lines="3-5,9" marks lines
                            — Kit.highlight(text, lang) returns the built-in HTML, Kit.highlightAsync(text, lang) the best
-     [data-diagram]        Interactive Mermaid diagram powered by very-nice-mermaid (drag/resize nodes with live edge
-                           re-routing, pan, zoom, minimap, reset layout, SVG/PNG export; native flowchart, sequence,
-                           class, state; lazy Mermaid fallback for ER, Gantt, pie, gitGraph, quadrant, xyChart, …).
-                           Source in <script type="text/plain">, element text, JSON {source, caption, title, theme,
-                           look, edges, bridges, minimap} or window[data-diagram-src]; also pre.mermaid / div.mermaid.
-                           data-caption, data-theme="arch"|"fancy", data-look="sketch". Kit colours, redrawn on
-                           theme/style changes; full screen, source, syntax error with line — Kit.diagram(el, spec)
+     [data-diagram]        Interactive Mermaid diagram (official Mermaid with Compact Dagre layout by default and
+                           lazy @mermaid-js/layout-elk when data-layout="elk" or frontmatter `layout: elk` is set;
+                           pan, zoom, 100%, Fit, full screen, view/copy source, SVG/PNG export; all Mermaid types).
+                           Source in <script type="text/plain">, element text, JSON {source, caption, title, layout,
+                           theme, look} or window[data-diagram-src]; also pre.mermaid / div.mermaid.
+                           data-caption, data-layout="elk", data-theme="arch"|"linear"|"porcelain", data-look="sketch".
+                           Kit colours, semantic roles, redrawn on theme/style changes, syntax error with line — Kit.diagram(el, spec)
 
    Shared libraries (served once by the artifact server at /_artifact/libs/, not part of kit/):
      Kit.libs.load("diagram" | "chart" | "highlight" | "d3") → Promise of the module; d3: const d3 = await Kit.libs.load("d3")
@@ -302,14 +302,60 @@
     },
   };
 
-  // Side nav: opens on small screens, and highlights the section being read.
-  // Links are read fresh each time, so links rendered later by the page work too.
+  // Side nav: collapsible & resizable on desktop/tablet, slide-over drawer with scrim on narrow screens,
+  // and highlights the section being read. Links are read fresh each time so late-rendered links work too.
+  const SIDE_KEY = "kit-side-width", SIDE_COLLAPSED_KEY = "kit-side-collapsed", SIDE_MIN = 172;
+  const SIDE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 2.5v11" stroke="currentColor" stroke-width="1.5"/></svg>';
   let sideWired = false;
   function wireSide() {
     const side = $(".side");
-    if (!sideWired) $$("[data-side-toggle]").forEach((b) => b.addEventListener("click", () => side && side.classList.toggle("open")));
     if (!side || sideWired) return;
     sideWired = true;
+    const shell = side.closest(".shell");
+    const topbar = $(".topbar");
+    if (shell && topbar && !$("[data-side-toggle]", topbar)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "icon-btn side-toggle";
+      btn.setAttribute("data-side-toggle", "");
+      btn.setAttribute("data-kit-made", "");
+      btn.innerHTML = SIDE_ICON;
+      topbar.insertBefore(btn, topbar.firstChild);
+    }
+    const toggles = $$("[data-side-toggle]");
+    toggles.forEach((b) => { if (!b.innerHTML.trim()) b.innerHTML = SIDE_ICON; });
+    const wideMq = window.matchMedia ? matchMedia("(min-width: 1001px)") : { matches: innerWidth > 1000 };
+    const scrim = document.createElement("div");
+    scrim.className = "kit-side-scrim";
+    scrim.setAttribute("data-kit-made", "");
+    if (shell) shell.appendChild(scrim);
+    const syncButtons = () => {
+      const expanded = wideMq.matches ? !(shell && shell.classList.contains("side-collapsed")) : side.classList.contains("open");
+      toggles.forEach((b) => {
+        b.setAttribute("aria-expanded", String(expanded));
+        b.setAttribute("aria-label", expanded ? "Hide menu" : "Show menu");
+        b.title = expanded ? "Hide menu" : "Show menu";
+      });
+      scrim.classList.toggle("open", !wideMq.matches && side.classList.contains("open"));
+    };
+    const setCollapsed = (on, save) => {
+      if (!shell) return;
+      shell.classList.toggle("side-collapsed", on);
+      if (save) store.set(SIDE_COLLAPSED_KEY, on ? "1" : null);
+      syncButtons();
+      setTimeout(() => dispatchEvent(new Event("resize")), 220);
+    };
+    if (shell && store.get(SIDE_COLLAPSED_KEY) === "1") shell.classList.add("side-collapsed");
+    toggles.forEach((b) => {
+      b.addEventListener("click", () => {
+        if (wideMq.matches && shell) setCollapsed(!shell.classList.contains("side-collapsed"), true);
+        else { side.classList.toggle("open"); syncButtons(); }
+      });
+    });
+    scrim.addEventListener("click", () => { side.classList.remove("open"); syncButtons(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && side.classList.contains("open")) { side.classList.remove("open"); syncButtons(); } });
+    if (wideMq.addEventListener) wideMq.addEventListener("change", () => { if (wideMq.matches) side.classList.remove("open"); syncButtons(); });
+    syncButtons();
     wireSideResize(side);
     let pinned = null, pinTimer = null, frame = 0;
     const links = () => $$('a[href^="#"]', side).filter((a) => a.getAttribute("href").length > 1);
@@ -345,6 +391,7 @@
       const a = e.target.closest('a[href^="#"]');
       if (!a) return;
       side.classList.remove("open");
+      syncButtons();
       pinned = a; mark(a); clearTimeout(pinTimer);
       // Keep the clicked item highlighted until the smooth scroll settles.
       pinTimer = setTimeout(() => { pinned = null; schedule(); }, 900);
@@ -355,7 +402,6 @@
 
   // The side menu is resizable on wide screens: drag its right edge, or focus the handle and use the arrow
   // keys; double-click (or Home) resets. The width is remembered for every kit page on the server.
-  const SIDE_KEY = "kit-side-width", SIDE_MIN = 200;
   function wireSideResize(side) {
     const shell = side.closest(".shell");
     if (!shell || $(".kit-side-grip", shell)) return;
@@ -374,21 +420,22 @@
     const saved = parseInt(store.get(SIDE_KEY), 10);
     set(saved > 0 ? saved : null, false);
     grip.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       e.preventDefault(); grip.setPointerCapture(e.pointerId); shell.classList.add("kit-resizing");
       const left = shell.getBoundingClientRect().left;
       const move = (ev) => set(ev.clientX - left, false);
-      const up = () => { grip.removeEventListener("pointermove", move); shell.classList.remove("kit-resizing"); set(side.getBoundingClientRect().width, true); };
+      const up = () => { grip.removeEventListener("pointermove", move); shell.classList.remove("kit-resizing"); set(side.getBoundingClientRect().width, true); dispatchEvent(new Event("resize")); };
       grip.addEventListener("pointermove", move);
       grip.addEventListener("pointerup", up, { once: true });
       grip.addEventListener("pointercancel", up, { once: true });
     });
-    grip.addEventListener("dblclick", () => set(null, true));
+    grip.addEventListener("dblclick", () => { set(null, true); dispatchEvent(new Event("resize")); });
     grip.addEventListener("keydown", (e) => {
       const w = side.getBoundingClientRect().width, step = e.shiftKey ? 48 : 16;
       if (e.key === "ArrowLeft") set(w - step, true); else if (e.key === "ArrowRight") set(w + step, true);
       else if (e.key === "Home") set(null, true); else return;
       e.preventDefault();
+      dispatchEvent(new Event("resize"));
     });
   }
 
@@ -1824,9 +1871,9 @@
   Kit.diff = diff;
 
   /* ---------- Diagrams ([data-diagram], .mermaid) ----------
-     Interactive Mermaid diagrams powered by very-nice-mermaid (/_artifact/libs/diagram.js), coloured from
-     kit tokens and redrawn when the style or mode changes. Readers drag/resize nodes with live edge
-     re-routing, pan, zoom, use the minimap, open full screen, view/copy the source and export SVG/PNG. */
+     Interactive Mermaid diagrams (official Mermaid + lazy @mermaid-js/layout-elk at /_artifact/libs/diagram.js),
+     coloured from kit tokens and redrawn when the style or mode changes. Fits width and auto-sizes height on
+     desktop with inline pan/zoom, full screen, view/copy source, and SVG/PNG export. */
   const DG_ICON = { code: svgIcon("M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5") };
   const dedentText = (text) => dedent(String(text || "").replace(/\t/g, "  ")).join("\n");
   const hexMix = (a, b, t) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.substr(i, 2), 16) * t + parseInt(b.substr(i, 2), 16) * (1 - t)).toString(16).padStart(2, "0")).join("");
@@ -1952,8 +1999,6 @@
           const r = await lib.mount(stage, source, opts);
           if (gen !== st.gen) { try { r.destroy(); } catch {} return; }
           st.handle = r;
-          const idealH = Math.max(320, Math.min(600, Math.round((r.height || 300) + 150)));
-          stage.style.setProperty("--dg-h", idealH + "px");
           delete node.dataset.drawing;
           node.dataset.state = "ready";
           node.dataset.type = r.type || "";
@@ -2005,39 +2050,19 @@
     stage.addEventListener("wheel", (e) => {
       if (!st.full && !e.ctrlKey && !e.metaKey) e.stopPropagation();
     }, { capture: true });
-    // On touch devices, inline single-finger swipe scrolls the page until Interact or Full screen is active;
-    // when active, 2-finger pinch zooms smoothly around the finger midpoint.
-    const touches = new Map();
-    let pinchDist = 0;
+    // On touch-primary devices (phones/tablets), keep inline 1-finger swipe scrolling the page until Interact
+    // or Full screen is active; 2-finger pinch-to-zoom always passes through to the diagram canvas.
+    const coarseTouch = () => Boolean(window.matchMedia && matchMedia("(hover: none), (pointer: coarse)").matches);
+    const inlineTouchIds = new Set();
     stage.addEventListener("pointerdown", (e) => {
       if (e.pointerType !== "touch") return;
       if (e.target && e.target.closest && e.target.closest(".vnm-toolbar, .kit-dg-tools, .kit-dg-touch-btn")) return;
-      if (!st.full && !st.touch) { e.stopPropagation(); return; }
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (touches.size === 2) {
-        const [a, b] = [...touches.values()];
-        pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
-        e.stopPropagation();
+      if (!st.full && !st.touch && coarseTouch()) {
+        inlineTouchIds.add(e.pointerId);
+        if (inlineTouchIds.size === 1) e.stopPropagation();
       }
     }, { capture: true });
-    stage.addEventListener("pointermove", (e) => {
-      if (e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (touches.size === 2 && pinchDist > 0) {
-        e.stopPropagation();
-        const [a, b] = [...touches.values()];
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (Math.abs(d - pinchDist) / pinchDist >= 0.06) {
-          const vp = $(".vnm-viewport", stage);
-          if (vp) vp.dispatchEvent(new WheelEvent("wheel", {
-            clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2,
-            deltaY: d > pinchDist ? -100 : 100, ctrlKey: true, bubbles: true, cancelable: true,
-          }));
-          pinchDist = d;
-        }
-      }
-    }, { capture: true });
-    const dropTouch = (e) => { if (e.pointerType === "touch") { touches.delete(e.pointerId); if (touches.size < 2) pinchDist = 0; } };
+    const dropTouch = (e) => { if (e.pointerType === "touch") inlineTouchIds.delete(e.pointerId); };
     stage.addEventListener("pointerup", dropTouch, { capture: true });
     stage.addEventListener("pointercancel", dropTouch, { capture: true });
     let lastW = 0, lastH = 0;
