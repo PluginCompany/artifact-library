@@ -24,9 +24,13 @@
   <a href="docs/">Docs</a>
 </p>
 
-https://github.com/user-attachments/assets/d76449c8-ae6c-410e-a08d-fa6b91edfac9
+<p align="center">
+  <a href="https://github.com/PluginCompany/artifact-library/releases/download/v0.18.1/artifact-library-showcase-4k60.mp4">
+    <img src="docs/media/intro-poster.png" alt="Artifact Library v0.18.1 showcase — click to watch in 4K, 60 fps" width="100%">
+  </a>
+</p>
 
-<p align="center"><sub>The 2½-minute intro: planning, progress, code review, reports and sharing. ▶ <a href="https://github.com/PluginCompany/artifact-library/releases/download/v0.4.0/artifact-library-intro-4k60.mp4">Watch it in 4K, 60 fps</a></sub></p>
+<p align="center"><sub>The 44-second showcase: one-command publish, Mermaid 12 + ELK with auto light/dark, charts & live styles, human↔agent feedback, auto-lint and sharing. ▶ <a href="https://github.com/PluginCompany/artifact-library/releases/download/v0.18.1/artifact-library-showcase-4k60.mp4">Watch in 4K, 60 fps</a></sub></p>
 
 ---
 
@@ -114,7 +118,7 @@ Then ask your agent for a plan, a review or a report "as an artifact". Open <htt
 
 ### Feedback on the page, read by the agent
 
-<img src="docs/media/answer.webp" alt="Clicking answers on a questionnaire, then Codex reading them with artifact feedback" width="100%">
+<img src="docs/media/answer.webp" alt="Clicking a decision on an artifact page while Claude Code receives the live JSON response via artifact wait" width="100%">
 
 <table>
 <tr>
@@ -197,7 +201,7 @@ The kit turns plain markup into the parts agents need most, so a page made from 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/media/diagram.webp" alt="A Mermaid flowchart drawn in the page's colours, with zoom, full screen, source and download buttons"></td>
+<td width="50%"><img src="docs/media/diagram.webp" alt="Mermaid 12 + ELK architecture diagram with semantic role colors, floating pill headers, and instant light/dark switching"></td>
 <td width="50%"><img src="docs/media/steps.webp" alt="A release runbook as a shared checklist: who ticked each step and when, and progress across four phases"></td>
 </tr>
 <tr>

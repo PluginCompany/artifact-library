@@ -1,4 +1,34 @@
-# Intro video
+# Showcase video & README media
+
+## FFrames 4K60 Showcase (`docs/video/showcase/`)
+
+The 44-second product showcase (`artifact-library-showcase-4k60.mp4`, 3840×2160 @ 60 fps with synthesized 120 BPM score and UI SFX) is built programmatically in Rust using [FFrames](https://fframes.studio/) with Skia Vulkan GPU rendering and an SkSL studio aura shader.
+
+```bash
+cd docs/video/showcase
+# 1. Generate audio stems (48 kHz WAV) and link Inter / JetBrains Mono fonts into media/
+mkdir -p media
+python3 tools/soundtrack.py
+cp /usr/share/fonts/opentype/inter/Inter-{Regular,Medium,SemiBold,Bold,ExtraBold}.otf media/
+cp /usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-{Regular,Medium,SemiBold,Bold}.ttf media/
+
+# 2. Interactive GPU preview or 4K60 render
+cargo run --release -- preview 0s
+cargo run --release -- render --scale 2 -o artifact-library-showcase-4k60.mp4
+
+# 3. Upload 4K60 master to the GitHub release
+gh release upload v0.18.1 artifact-library-showcase-4k60.mp4 --repo PluginCompany/artifact-library --clobber
+
+# 4. Derive animated README WebPs (feedback loop & Mermaid 12 Light->Dark diagram wipe)
+ffmpeg -y -ss 24.85 -t 7.70 -i artifact-library-showcase-4k60.mp4 -vf "fps=20,scale=1280:-1:flags=lanczos" \
+  -c:v libwebp -quality 82 -compression_level 6 -loop 0 -an ../../media/answer.webp
+ffmpeg -y -ss 12.10 -t 6.45 -i artifact-library-showcase-4k60.mp4 -vf "fps=18,scale=960:-1:flags=lanczos" \
+  -c:v libwebp -quality 82 -compression_level 6 -loop 0 -an ../../media/diagram.webp
+```
+
+---
+
+## Original OBS screencast & static screenshots (`record.py`, `screenshots.py`)
 
 `record.py` records the intro video (`docs/media/intro.mp4`, 3840×2160, 60 fps, about 2½ minutes) from a real server. Every page is the real UI inside a framed stage, and every terminal shows the real output of the command it types: the script runs each command against the server first and replays its output.
 

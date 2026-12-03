@@ -1,0 +1,31 @@
+[package]
+name = "artifact-showcase"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fframes = { git = "https://github.com/dmtrKovalenko/fframes", branch = "main", features = ["compile-time-svgtree", "cli"] }
+fframes_skia_renderer = { git = "https://github.com/dmtrKovalenko/fframes", branch = "main", features = ["vulkan"] }
+fframes_native_player = { git = "https://github.com/dmtrKovalenko/fframes", branch = "main", default-features = false, features = ["vulkan", "audio"] }
+
+[target.'cfg(not(windows))'.dependencies]
+fframes = { git = "https://github.com/dmtrKovalenko/fframes", branch = "main", features = ["h264", "libav-agree-gpl"] }
+
+[lib]
+name = "artifact_showcase"
+path = "src/lib.rs"
+doctest = false
+
+[[bin]]
+name = "artifact-showcase"
+path = "src/main.rs"
+
+[workspace]
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
