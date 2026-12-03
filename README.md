@@ -24,9 +24,7 @@
   <a href="docs/">Docs</a>
 </p>
 
-<p align="center">
 https://github.com/user-attachments/assets/725dcf5a-f877-4e3a-92a9-316c88e4c233
-</p>
 
 <p align="center"><sub>The 44-second showcase: one-command publish, Mermaid 12 + ELK with auto light/dark, charts & live styles, human↔agent feedback, auto-lint and sharing. ▶ <a href="https://github.com/PluginCompany/artifact-library/releases/download/v0.18.1/artifact-library-showcase-4k60.mp4">Watch in 4K, 60 fps</a></sub></p>
 
@@ -193,6 +191,8 @@ All references share one kit (`kit/`) with its own style guide on the collection
 
 Readers pick a style from the <i>Aa</i> menu on every kit page, and their choice holds for every page on the server. Authors open a page in another style with `<html data-kit-style="porcelain">` or `"bold"`; theme tokens let you make a style of your own ([how](docs/reference-collection.md)).
 
+<img src="docs/media/styles-live.webp" alt="Interactive Apache ECharts telemetry with a collapsible sidebar and live switching between Clean, Porcelain, and Bold styles" width="100%">
+
 ### Built-in blocks for pages
 
 The kit turns plain markup into the parts agents need most, so a page made from scratch gets them too:
@@ -236,7 +236,7 @@ Diagrams and code colouring use official Mermaid (with lazy `@mermaid-js/layout-
 - **Self-review with `artifact lint`**: the server renders the page at desktop and phone width and reports what a reader would trip over, with screenshots for agents that have no browser (`--screenshots <dir>`). Needs the full image, which has a browser.
 - **Agent-friendly CLI**: `--json` everywhere, documented exit codes (`2` conflict, `3` lint errors, `4` wait timed out, `10` newer version on the server), idempotent uploads with `artifact retry`, optimistic revisions, `check` and `diff` against local folders, profiles for several servers.
 
-<img src="docs/media/lint.webp" alt="artifact lint in a terminal reporting a missing title, no chapter menu and sideways scrolling on phones" width="100%">
+<img src="docs/media/lint.webp" alt="artifact lint --screenshots scanning sections into viewport crops alongside immutable version history and one-click share links" width="100%">
 
 ### Safe to run
 

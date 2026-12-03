@@ -19,11 +19,15 @@ cargo run --release -- render --scale 2 -o artifact-library-showcase-4k60.mp4
 # 3. Upload 4K60 master to the GitHub release
 gh release upload v0.18.1 artifact-library-showcase-4k60.mp4 --repo PluginCompany/artifact-library --clobber
 
-# 4. Derive animated README WebPs (feedback loop & Mermaid 12 Light->Dark diagram wipe)
+# 4. Derive animated README WebPs (feedback loop, Mermaid 12 Light->Dark diagram wipe, live styles, and auto-lint)
 ffmpeg -y -ss 24.85 -t 7.70 -i artifact-library-showcase-4k60.mp4 -vf "fps=20,scale=1280:-1:flags=lanczos" \
   -c:v libwebp -quality 82 -compression_level 6 -loop 0 -an ../../media/answer.webp
 ffmpeg -y -ss 12.10 -t 6.45 -i artifact-library-showcase-4k60.mp4 -vf "fps=18,scale=960:-1:flags=lanczos" \
   -c:v libwebp -quality 82 -compression_level 6 -loop 0 -an ../../media/diagram.webp
+ffmpeg -y -ss 19.10 -t 5.55 -i artifact-library-showcase-4k60.mp4 -vf "fps=18,scale=1280:-1:flags=lanczos" \
+  -c:v libwebp -quality 82 -compression_level 6 -loop 0 -an ../../media/styles-live.webp
+ffmpeg -y -ss 33.05 -t 5.10 -i artifact-library-showcase-4k60.mp4 -vf "fps=18,scale=1280:-1:flags=lanczos" \
+  -c:v libwebp -quality 82 -compression_level 6 -loop 0 -an ../../media/lint.webp
 ```
 
 ---
