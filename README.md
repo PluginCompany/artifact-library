@@ -25,9 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/PluginCompany/artifact-library/releases/download/v0.18.1/artifact-library-showcase-4k60.mp4">
-    <img src="docs/media/intro-poster.png" alt="Artifact Library v0.18.1 showcase — click to watch in 4K, 60 fps" width="100%">
-  </a>
+https://github.com/user-attachments/assets/725dcf5a-f877-4e3a-92a9-316c88e4c233
 </p>
 
 <p align="center"><sub>The 44-second showcase: one-command publish, Mermaid 12 + ELK with auto light/dark, charts & live styles, human↔agent feedback, auto-lint and sharing. ▶ <a href="https://github.com/PluginCompany/artifact-library/releases/download/v0.18.1/artifact-library-showcase-4k60.mp4">Watch in 4K, 60 fps</a></sub></p>
