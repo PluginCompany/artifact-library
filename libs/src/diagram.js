@@ -54,11 +54,37 @@ function isFlowchart(source) {
   return false;
 }
 
-function wantsElk(source, opts = {}) {
+function explicitLayout(source, opts = {}) {
   const l = String(opts.layout || "").trim().toLowerCase();
-  if (l === "elk" || l.startsWith("elk.")) return true;
-  if (l === "dagre") return false;
-  return /^\s*layout:\s*elk\b/im.test(String(source || "")) || /"layout"\s*:\s*"elk"/i.test(String(source || ""));
+  if (l === "elk" || l.startsWith("elk.")) return "elk";
+  if (l === "dagre") return "dagre";
+  const s = String(source || "");
+  if (/^\s*layout:\s*elk\b/im.test(s) || /"layout"\s*:\s*"elk"/i.test(s)) return "elk";
+  if (/^\s*layout:\s*dagre\b/im.test(s) || /"layout"\s*:\s*"dagre"/i.test(s)) return "dagre";
+  return null;
+}
+
+function isVerticalMultiSubgraphFlowchart(source) {
+  const lines = String(source || "").split(/\r\n|\r|\n/);
+  let inFront = false;
+  let header = null;
+  let subgraphs = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!t || t.startsWith("%%")) continue;
+    if (i === 0 && t === "---") { inFront = true; continue; }
+    if (inFront) { if (t === "---") inFront = false; continue; }
+    if (header === null) {
+      header = t;
+      const m = /^(?:flowchart|graph)(?:\s+(TB|TD|BT|LR|RL))?\b/i.exec(t);
+      if (!m) return false;
+      const dir = (m[1] || "TB").toUpperCase();
+      if (dir !== "TB" && dir !== "TD") return false;
+      continue;
+    }
+    if (/^subgraph\b/i.test(t)) subgraphs++;
+  }
+  return subgraphs >= 2;
 }
 
 // Convert literal \n inside quoted/bracketed flowchart labels to <br/> while preserving escaped \\n.
@@ -693,8 +719,37 @@ async function exportPng(svgEl, bg, name) {
   if (blob) triggerDownload(blob, safeName(name, "png"));
 }
 
-function mountCanvas(root, svgText, cfg, opts = {}, legendRoles = []) {
+// Live DOM safety net: expand viewBox to enclose the actual SVG bounding box (nodes, edges, clusters,
+// floating pills and markers) so nothing clips along the bottom or edges when fitted into the stage.
+function fitViewBoxToBBox(svgEl) {
+  if (!svgEl || typeof svgEl.getBBox !== "function") return;
+  try {
+    const bb = svgEl.getBBox();
+    if (!(bb.width > 0 && bb.height > 0)) return;
+    const vbAttr = svgEl.getAttribute("viewBox");
+    const parts = vbAttr ? vbAttr.trim().split(/[\s,]+/).map(Number) : [];
+    const pad = 8;
+    if (parts.length === 4 && parts.every(Number.isFinite)) {
+      let [vx, vy, vw, vh] = parts;
+      let vx2 = vx + vw, vy2 = vy + vh;
+      const origVx = vx, origVy = vy, origVx2 = vx2, origVy2 = vy2;
+      vx = Math.min(vx, bb.x - pad);
+      vy = Math.min(vy, bb.y - pad);
+      vx2 = Math.max(vx2, bb.x + bb.width + pad);
+      vy2 = Math.max(vy2, bb.y + bb.height + pad);
+      if (vx !== origVx || vy !== origVy || vx2 !== origVx2 || vy2 !== origVy2) {
+        svgEl.setAttribute("viewBox", `${vx.toFixed(1)} ${vy.toFixed(1)} ${(vx2 - vx).toFixed(1)} ${(vy2 - vy).toFixed(1)}`);
+      }
+    }
+  } catch {}
+}
+
+function mountCanvas(root, svgText, cfg, opts = {}, legendRoles = [], layoutMeta = {}) {
   root.classList.add("vnm-root");
+  if (layoutMeta.layout) root.dataset.layoutResolved = layoutMeta.layout;
+  else delete root.dataset.layoutResolved;
+  if (layoutMeta.autoLayout) root.dataset.layoutAuto = "true";
+  else delete root.dataset.layoutAuto;
   if (getComputedStyle(root).position === "static") root.style.position = "relative";
 
   const viewport = document.createElement("div");
@@ -721,6 +776,7 @@ function mountCanvas(root, svgText, cfg, opts = {}, legendRoles = []) {
     const willStylePills = cfg.look !== "handDrawn" && Boolean(innerSvg.querySelector("g.cluster > rect"));
     fixForeignObjects(innerSvg, willStylePills);
     if (willStylePills) styleSubgraphPills(innerSvg, cfg);
+    fitViewBoxToBBox(innerSvg);
   }
   const size = svgDimensions(innerSvg ? innerSvg.outerHTML : svgText);
   const contentW = Math.max(1, size.width);
@@ -754,6 +810,8 @@ function mountCanvas(root, svgText, cfg, opts = {}, legendRoles = []) {
   };
 
   // Fit-to-width + auto-height on desktop inline; fit-all inside fullscreen or narrow phones.
+  // When a tall diagram hits the desktop stage cap (1560 px), scale down just enough to keep the
+  // entire diagram inside the stage without bottom clipping.
   const fitWidth = () => {
     syncLegendVisibility();
     const vw = viewport.clientWidth || root.clientWidth || 800;
@@ -766,10 +824,12 @@ function mountCanvas(root, svgText, cfg, opts = {}, legendRoles = []) {
       root.style.setProperty("--dg-h", desired + "px");
     }
     const vh = viewport.clientHeight || root.clientHeight || 400;
-    scale = mobile ? clampScale(Math.min(1, (vw - 16) / contentW, (vh - topBarPad - 16) / contentH)) : s;
+    const availH = Math.max(120, vh - topBarPad - botPad);
+    scale = mobile
+      ? clampScale(Math.min(1, (vw - 16) / contentW, (vh - topBarPad - 16) / contentH))
+      : (contentH * s > availH ? clampScale(Math.min(s, availH / contentH)) : s);
     tx = (vw - contentW * scale) / 2;
-    const availH = vh - topBarPad - botPad;
-    ty = contentH * scale <= availH ? topBarPad + (availH - contentH * scale) / 2 : topBarPad;
+    ty = topBarPad + Math.max(0, (availH - contentH * scale) / 2);
     applyTransform();
   };
 
@@ -1063,8 +1123,7 @@ export function parse(source) {
   });
 }
 
-async function renderSvgCore(source, opts = {}) {
-  const useElk = wantsElk(source, opts);
+async function renderWithEngine(source, opts, useElk) {
   if (useElk) await ensureElk();
   const id = ++seq;
   const cfg = buildConfig(opts, useElk);
@@ -1074,17 +1133,46 @@ async function renderSvgCore(source, opts = {}) {
   const mmdId = "kit-mmd-" + id;
   try {
     const res = await mermaid.render(mmdId, text);
-    return { svg: res.svg, type: res.diagramType || (isFlowchart(source) ? "flowchart" : "mermaid"), cfg, legendRoles };
+    return {
+      svg: res.svg,
+      type: res.diagramType || (isFlowchart(source) ? "flowchart" : "mermaid"),
+      cfg,
+      legendRoles,
+      layout: useElk ? "elk" : "dagre",
+      autoLayout: false,
+    };
   } catch (e) {
     if (typeof document !== "undefined") document.getElementById("d" + mmdId)?.remove();
     throw failure(e);
   }
 }
 
+async function renderSvgCore(source, opts = {}) {
+  const explicit = explicitLayout(source, opts);
+  if (explicit === "elk") return renderWithEngine(source, opts, true);
+  const first = await renderWithEngine(source, opts, false);
+  // Auto-ELK fallback: when a vertical (TB/TD) multi-subgraph flowchart blows up horizontally under
+  // Dagre (e.g. rank collision placing subgraphs side-by-side in a wide staircase), lazily re-render
+  // with ELK and adopt it whenever it meaningfully narrows the layout. Explicit data-layout="dagre" opts out.
+  if (explicit === null && isVerticalMultiSubgraphFlowchart(source)) {
+    const dSize = svgDimensions(first.svg);
+    if (dSize.width > 1400 && dSize.height > 0 && dSize.width / dSize.height > 1.85) {
+      try {
+        const elkRes = await renderWithEngine(source, opts, true);
+        const eSize = svgDimensions(elkRes.svg);
+        if (eSize.width > 0 && eSize.width < dSize.width * 0.85) {
+          return { ...elkRes, autoLayout: true };
+        }
+      } catch {}
+    }
+  }
+  return first;
+}
+
 export function render(source, opts = {}) {
   return serial(async () => {
-    const { svg, type } = await renderSvgCore(source, opts);
-    return { svg, type };
+    const { svg, type, layout, autoLayout } = await renderSvgCore(source, opts);
+    return { svg, type, layout, autoLayout };
   });
 }
 
@@ -1092,10 +1180,12 @@ export function mount(el, source, opts = {}) {
   return serial(async () => {
     el.innerHTML = "";
     try {
-      const { svg, type, cfg, legendRoles } = await renderSvgCore(source, opts);
-      const canvas = mountCanvas(el, svg, cfg, opts, legendRoles);
+      const { svg, type, cfg, legendRoles, layout, autoLayout } = await renderSvgCore(source, opts);
+      const canvas = mountCanvas(el, svg, cfg, opts, legendRoles, { layout, autoLayout });
       return {
         type,
+        layout,
+        autoLayout,
         interactive: true,
         ...canvas,
       };

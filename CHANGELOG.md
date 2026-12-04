@@ -4,6 +4,19 @@ All notable changes to Artifact Library. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-04
+
+### Changed
+- **Porcelain is now the default kit style.** Updated `kit.js` (`STYLES = ["porcelain", "clean", "bold"]`, default fallback `porcelain`), all seeded references (`examples/reference/**/*.html`, `scripts/release-page.html`), `publish.sh`, `README.md`, and skill docs so pages open in Porcelain on first paint; Clean and Bold remain one click away in the `Aa` style menu or via `<html data-kit-style="clean"|"bold">`.
+- **Automatic ELK fallback for overly wide vertical multi-subgraph flowcharts.** When a `flowchart TB`/`TD` with 2+ subgraphs blows up horizontally under Dagre (e.g. a rank collision laying subgraphs side-by-side in a wide staircase), `/_artifact/libs/diagram.js` now lazily re-renders with ELK and adopts it when it narrows the diagram by ≥ 15% (explicit `data-layout="dagre"` opts out). Updated `SKILL.md`, `references/writing.md`, and `references/building-artifacts.md` with Dagre subgraph rank-hygiene and `\n` label-wrapping guidance.
+
+### Added
+- **`diagram-too-wide` lint warning.** `artifact lint` now flags desktop-width Mermaid diagrams that shrink below readable scale (`< 55%` zoom with `> 1.8:1` aspect on vertical flowcharts, or `< 45%` zoom on any diagram), advising label wrapping (`\n`), non-overlapping Dagre subgraph ranks, `data-layout="elk"`, or `data-width="wide"`.
+
+### Fixed
+- **Zero bottom clipping on tall diagrams.** Added a `fitViewBoxToBBox()` guard after floating-pill elevation and clamped desktop `fitWidth()` scale when tall diagrams hit the `1560 px` stage height cap so bottom nodes and cluster borders never clip.
+- **Full kit table padding and borders for bare `.table-wrap > table`.** Plain `<table>` elements placed inside `.table-wrap` without `class="table"` now automatically inherit full width, cell padding, row dividers, left-aligned headers, and Porcelain edge padding (`18 px` outer columns).
+
 ## [0.18.1] - 2026-12-02
 
 ### Fixed

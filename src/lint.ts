@@ -171,6 +171,47 @@ const tableScrollCheck = () => {
   return { count: wraps.length, scrollWidth: first.scrollWidth, clientWidth: first.clientWidth, where: heading ? `#${heading} .table-wrap` : '.table-wrap' };
 };
 
+/** Checks on desktop widths whether any rendered Mermaid diagram shrinks too small horizontally. */
+const diagramWidthCheck = () => {
+  const diagrams = Array.from(document.querySelectorAll('.kit-diagram[data-state="ready"]')).filter(el => {
+    const s = getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden' && el.getClientRects().length > 0;
+  });
+  const wide: Array<{ where: string; zoom: number; svgW: number; svgH: number; aspect: number }> = [];
+  for (const el of diagrams) {
+    const svg = el.querySelector('.vnm-world svg');
+    const vp = el.querySelector('.vnm-viewport') as HTMLElement | null;
+    if (!svg || !vp || vp.clientWidth <= 0) continue;
+    const vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+    if (vb.length !== 4 || !vb.every(Number.isFinite) || vb[2] <= 0 || vb[3] <= 0) continue;
+    const svgW = Math.round(vb[2]), svgH = Math.round(vb[3]);
+    const aspect = +(svgW / svgH).toFixed(2);
+    const pctText = el.querySelector('.vnm-zoom-pct')?.textContent?.trim() || '';
+    const parsedZoom = /^(\d+)%$/.exec(pctText);
+    const zoom = parsedZoom ? Number(parsedZoom[1]) : Math.round(Math.min(1, Math.max(0.15, (vp.clientWidth - 56) / svgW)) * 100);
+    const src = (el.querySelector('script[type="text/plain"], .kit-dg-src code, .kit-dg-src')?.textContent || '').trim();
+    const lines = src.split(/\r?\n/);
+    let inFront = false, header = '';
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (!t || t.startsWith('%%')) continue;
+      if (i === 0 && t === '---') { inFront = true; continue; }
+      if (inFront) { if (t === '---') inFront = false; continue; }
+      header = t; break;
+    }
+    const m = /^(?:flowchart|graph)(?:\s+(TB|TD|BT|LR|RL))?\b/i.exec(header);
+    const vertical = Boolean(m && (!m[1] || /^(?:TB|TD)$/i.test(m[1])));
+    if ((vertical && zoom < 55 && aspect > 1.8) || zoom < 45) {
+      const sec = el.closest('section[id]')?.id;
+      const where = el.id ? `#${el.id}` : (sec ? `#${sec} [data-diagram]` : '[data-diagram]');
+      wide.push({ where, zoom, svgW, svgH, aspect });
+    }
+  }
+  if (!wide.length) return null;
+  wide.sort((a, b) => a.zoom - b.zoom);
+  return { count: wide.length, worst: wide[0] };
+};
+
 /** Evaluate a function in the page from its source. Builds that keep function names (tsx, esbuild) wrap
     nested functions in a __name() helper that pages do not have, so define it first. */
 function inPage<T>(page: Page, fn: () => T): Promise<T> {
@@ -256,6 +297,8 @@ export class Linter {
         if (width >= 1200) {
           const tbl = await inPage(page, tableScrollCheck);
           if (tbl) findings.push({ severity: 'warning', check: 'table-scrolls-desktop', width, message: `${tbl.count === 1 ? 'A table scrolls' : `${tbl.count} tables scroll`} sideways at ${width} px (${tbl.scrollWidth} px inside ${tbl.clientWidth} px): widen its section or block with .wrap.wide / .wrap.full (or data-width="wide"|"full"), put multi-point cells in <ul><li> lists, or trim columns.`, where: tbl.where, count: tbl.count });
+          const dg = await inPage(page, diagramWidthCheck);
+          if (dg) findings.push({ severity: 'warning', check: 'diagram-too-wide', width, message: `${dg.count === 1 ? 'A diagram shrinks' : `${dg.count} diagrams shrink`} to ${dg.worst.zoom}% at ${width} px (${dg.worst.svgW}×${dg.worst.svgH}, ${dg.worst.aspect}:1): wrap long node labels with \\n, avoid Dagre subgraph rank collisions (do not fan out to the next subgraph from a node that also has an internal vertical edge), use data-layout="elk", or widen with data-width="wide".`, where: dg.worst.where, count: dg.count });
         }
         if (!stats) { const result = await inPage(page, contentChecks); stats = result.stats; findings.push(...result.findings); }
         if (screenshots) {
@@ -309,7 +352,7 @@ async function settle(page: Page) {
       new Promise(resolve => setTimeout(resolve, 3000))
     ]);
   });
-  await waitForDiagrams(page, 4000);
+  await waitForDiagrams(page, 6000);
   await page.waitForTimeout(700);
 }
 

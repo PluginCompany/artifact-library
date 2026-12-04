@@ -2,8 +2,8 @@
 # Publish (or update) one reference artifact with the shared kit bundled in.
 #
 #   ./publish.sh <artifact-dir> ["update message"]
-#   KIT_THEME=bold ./publish.sh <artifact-dir>      # open in Bold instead of Clean (the default)
-#   KIT_THEME=porcelain ./publish.sh <artifact-dir> # open in Porcelain
+#   KIT_THEME=clean ./publish.sh <artifact-dir>     # open in Clean instead of Porcelain (the default)
+#   KIT_THEME=bold ./publish.sh <artifact-dir>      # open in Bold
 #   KIT_THEME=<name> ./publish.sh <artifact-dir>    # always add another theme from kit/themes/
 #
 # <artifact-dir>/artifact.json holds slug, title and description.
@@ -26,16 +26,16 @@ cp -R "$src/." "$stage/"
 rm -f "$stage/artifact.json"
 rm -rf "$stage/kit" && cp -R "$here/kit" "$stage/kit"
 if [ "${KIT_THEME:-}" = "bold" ]; then
-  # Drop the Clean link and mark the page, so it opens in Bold without a flash of Clean.
+  # Drop the Porcelain link and mark the page, so it opens in Bold without a flash of Porcelain.
   find "$stage" -name '*.html' -not -path "$stage/kit/*" | while read -r f; do
-    sed -i -E '/<link rel="stylesheet" href="[^"]*themes\/(clean\/clean|quiet\/quiet)\.css">/d; 0,/<html( |>)/s//<html data-kit-style="bold"\1/' "$f"
+    sed -i -E '/<link rel="stylesheet" href="[^"]*themes\/(porcelain\/porcelain|clean\/clean|quiet\/quiet)\.css">/d; 0,/<html( |>)/s//<html data-kit-style="bold"\1/' "$f"
   done
-elif [ "${KIT_THEME:-}" = "porcelain" ]; then
-  # Swap the Clean link for Porcelain and mark the page, so it opens in Porcelain; readers can still switch.
+elif [ "${KIT_THEME:-}" = "clean" ]; then
+  # Swap the Porcelain link for Clean and mark the page, so it opens in Clean; readers can still switch.
   find "$stage" -name '*.html' -not -path "$stage/kit/*" | while read -r f; do
-    sed -i -E 's#(<link rel="stylesheet" href="[^"]*)themes/(clean/clean|quiet/quiet)\.css">#\1themes/porcelain/porcelain.css">#; 0,/<html( |>)/s//<html data-kit-style="porcelain"\1/' "$f"
+    sed -i -E 's#(<link rel="stylesheet" href="[^"]*)themes/(porcelain/porcelain|quiet/quiet)\.css">#\1themes/clean/clean.css">#; 0,/<html( |>)/s//<html data-kit-style="clean"\1/' "$f"
   done
-elif [ -n "${KIT_THEME:-}" ] && [ "$KIT_THEME" != "clean" ]; then
+elif [ -n "${KIT_THEME:-}" ] && [ "$KIT_THEME" != "porcelain" ]; then
   [ -f "$here/kit/themes/$KIT_THEME/$KIT_THEME.css" ] || { echo "no theme kit/themes/$KIT_THEME" >&2; exit 1; }
   # Link the theme last in every page so it wins over the page's own styles.
   find "$stage" -name '*.html' -not -path "$stage/kit/*" | while read -r f; do

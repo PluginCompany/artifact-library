@@ -178,18 +178,18 @@ All references share one kit (`kit/`) with its own style guide on the collection
 
 <table>
 <tr>
-<td width="33%"><img src="docs/media/style-clean.webp" alt="A report in the Clean style: plain headings, hairline borders, one blue accent"></td>
-<td width="33%"><img src="docs/media/style-porcelain.webp" alt="The same report in the Porcelain style: grey page, white cards with soft corners, the chapter menu as one segmented pill"></td>
+<td width="33%"><img src="docs/media/style-porcelain.webp" alt="The report in the Porcelain style: grey page, white cards with soft corners, the chapter menu as one segmented pill"></td>
+<td width="33%"><img src="docs/media/style-clean.webp" alt="The same report in the Clean style: plain headings, hairline borders, one blue accent"></td>
 <td width="33%"><img src="docs/media/style-bold.webp" alt="The same report in the Bold style: heavy display type, coloured accents and dashed rules"></td>
 </tr>
 <tr>
-<td><b>Clean</b>, the default. A plain documentation look: hairline borders, semibold Inter, one blue accent.</td>
-<td><b>Porcelain.</b> An operations-dashboard look: grey page, white cards, Geist, a cobalt accent and a segmented chapter menu.</td>
+<td><b>Porcelain</b>, the default. An operations-dashboard look: grey page, white cards, Geist, a cobalt accent and a segmented chapter menu.</td>
+<td><b>Clean.</b> A plain documentation look: hairline borders, semibold Inter, one blue accent.</td>
 <td><b>Bold.</b> Heavy display type, mono uppercase labels, dashed rules, indigo and orange accents.</td>
 </tr>
 </table>
 
-Readers pick a style from the <i>Aa</i> menu on every kit page, and their choice holds for every page on the server. Authors open a page in another style with `<html data-kit-style="porcelain">` or `"bold"`; theme tokens let you make a style of your own ([how](docs/reference-collection.md)).
+Readers pick a style from the <i>Aa</i> menu on every kit page, and their choice holds for every page on the server. Authors open a page in another style with `<html data-kit-style="clean">` or `"bold"`; theme tokens let you make a style of your own ([how](docs/reference-collection.md)).
 
 <img src="docs/media/styles-live.webp" alt="Interactive Apache ECharts telemetry with a collapsible sidebar and live switching between Clean, Porcelain, and Bold styles" width="100%">
 

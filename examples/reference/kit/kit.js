@@ -120,10 +120,10 @@
     cycle() { const order = [null, "light", "dark"]; const i = order.indexOf(this.get()); this.set(order[(i + 1) % 3]); },
   };
 
-  /* ---------- Style: Clean (themes/clean/clean.css, the default), Porcelain (themes/porcelain/porcelain.css)
+  /* ---------- Style: Porcelain (themes/porcelain/porcelain.css, the default), Clean (themes/clean/clean.css)
      or Bold (kit.css alone) ----------
-     Pages default to Clean. A page that should open in another style says so on its root element:
-     <html data-kit-style="bold"> or <html data-kit-style="porcelain">. Readers switch with the style
+     Pages default to Porcelain. A page that should open in another style says so on its root element:
+     <html data-kit-style="clean"> or <html data-kit-style="bold">. Readers switch with the style
      button, which opens a menu of the three; their choice is remembered for every kit page on the server. Link
      the page's style after its other stylesheets so it is there on the first paint (kit.js adds it
      otherwise, which can flash Bold for a moment); the other styles stay loaded but inactive (media
@@ -132,12 +132,12 @@
      The choice is stored under kit-style-v2; kit-style keeps the nearest style older kits know (Clean for
      Porcelain), so pages with an older kit/ copy show Clean instead of Bold. */
   const STYLE_KEY = "kit-style", STYLE_KEY_V2 = "kit-style-v2";
-  const STYLES = ["clean", "porcelain", "bold"];
-  const STYLE_NAMES = { clean: "Clean", porcelain: "Porcelain", bold: "Bold" };
-  const STYLE_NOTES = { clean: "Plain documentation look", porcelain: "Grey page, white cards", bold: "Heavy type, dashed rules" };
+  const STYLES = ["porcelain", "clean", "bold"];
+  const STYLE_NAMES = { porcelain: "Porcelain", clean: "Clean", bold: "Bold" };
+  const STYLE_NOTES = { porcelain: "Grey page, white cards", clean: "Plain documentation look", bold: "Heavy type, dashed rules" };
   const STYLE_CSS = {
-    clean: { re: /themes\/(clean\/clean|quiet\/quiet)\.css(\?|#|$)/, href: "themes/clean/clean.css" },
     porcelain: { re: /themes\/porcelain\/porcelain\.css(\?|#|$)/, href: "themes/porcelain/porcelain.css" },
+    clean: { re: /themes\/(clean\/clean|quiet\/quiet)\.css(\?|#|$)/, href: "themes/clean/clean.css" },
   };
   const kitBase = (() => {
     const s = document.currentScript || $$("script[src]").find((x) => /kit\.js(\?|$)/.test(x.src));
@@ -146,7 +146,7 @@
   const knownStyle = (s) => (STYLES.includes(s) ? s : null);
   const authored = {};
   Object.keys(STYLE_CSS).forEach((k) => { authored[k] = $$('link[rel~="stylesheet"]').find((l) => STYLE_CSS[k].re.test(l.getAttribute("href") || "")); });
-  const defaultStyle = knownStyle(document.documentElement.getAttribute("data-kit-style")) || (authored.porcelain && !authored.clean ? "porcelain" : "clean");
+  const defaultStyle = knownStyle(document.documentElement.getAttribute("data-kit-style")) || (authored.clean && !authored.porcelain ? "clean" : "porcelain");
   const styleLinks = {};
   Object.keys(STYLE_CSS).forEach((k) => {
     let l = authored[k];
@@ -159,7 +159,7 @@
   });
   const nextStyle = (s) => STYLES[(STYLES.indexOf(s) + 1) % STYLES.length];
   function applyStyle(s, announce) {
-    s = knownStyle(s) || "clean";
+    s = knownStyle(s) || "porcelain";
     const root = document.documentElement, before = root.getAttribute("data-kit-style");
     root.setAttribute("data-kit-style", s);
     Object.keys(styleLinks).forEach((k) => { styleLinks[k].media = k === s ? "all" : "not all"; });
@@ -184,7 +184,7 @@
     list: STYLES.slice(),
     get: () => knownStyle(document.documentElement.getAttribute("data-kit-style")) || defaultStyle,
     set(s) {
-      s = knownStyle(s) || "clean";
+      s = knownStyle(s) || "porcelain";
       store.set(STYLE_KEY_V2, s);
       store.set(STYLE_KEY, s === "bold" ? "bold" : "clean");
       applyStyle(s, true);

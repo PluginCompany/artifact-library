@@ -424,3 +424,105 @@ test('diagrams in Chromium: Compact Dagre flowchart, roles, zero clipping, pan/z
     await browser.close();
   }
 });
+
+test('auto-ELK rescues wide vertical multi-subgraph Dagre staircases without bottom clipping, while data-layout="dagre" opts out', {
+  skip: (!browserAvailable || !existsSync(path.join(root, 'libs/dist/diagram.js'))) && 'Chromium or libs/dist not available',
+}, async t => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'artifact-diagrams-autoelk-'));
+  const app = await buildApp({ dataDir, publicUrl: 'http://127.0.0.1', libsDir: path.join(root, 'libs/dist'), previews: false });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const origin = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
+  t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+
+  const dir = path.join(dataDir, '_page');
+  await mkdir(dir, { recursive: true });
+  await cp(path.join(root, 'examples/reference/kit'), path.join(dir, 'kit'), { recursive: true });
+
+  const staircase = `flowchart TB
+  subgraph S1["1. Multi-Channel Read-Only Signals"]
+    A1["Google Ads, Meta Ads + Merchant Center"]:::external
+    A2["GSC API, AI Bot Logs + Playwright Diffs"]:::external
+    A3["Orders, ECB FX + Competitor Landed Cost"]:::external
+    A4["Email AI + Live Chat + Site Search"]:::frontend
+  end
+  subgraph S2["2. Collectors & Indices"]
+    B1["22 Built Timers + Deep GSC / Vision / FX Jobs"]:::backend
+    B2["14 Built Dashboard Views + 8 Studio Modules"]:::frontend
+  end
+  subgraph S3["3. 4+1 Specialist Agents"]
+    C1["Ads Agent (POAS & Search Terms)"]:::backend
+    C2["Merchandising Agent (Visual CRO & Tiers)"]:::backend
+    C3["Content & AEO Agent (SEO, FAQs & Parity)"]:::backend
+    C4["Price Agent (14-Store Margin & FX)"]:::backend
+    C5["Planner / Coordinator (Conflict Guard)"]:::security
+  end
+  subgraph S4["4. Apply Queue & Verification"]
+    D1["Apply Queue (Dry-Run + Ed25519 Write)"]:::security
+    D2["ChangeApi / Revisions + Live Writers"]:::backend
+    D3["30-Day Cross-Store Lift Scorecard"]:::database
+  end
+  A1 --> B1
+  A2 --> B1
+  A3 --> B1
+  A4 --> B1
+  B1 --> B2
+  B1 --> C1
+  B1 --> C2
+  B1 --> C3
+  B1 --> C4
+  C1 --> C5
+  C2 --> C5
+  C3 --> C5
+  C4 --> C5
+  C5 --> D1
+  D1 --> D2
+  D2 --> D3`;
+
+  await writeFile(path.join(dir, 'index.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Auto ELK</title><link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/porcelain/porcelain.css"><script src="kit/kit.js" defer></script></head><body><main class="wrap section">
+  <div id="auto" data-diagram><script type="text/plain">${staircase}</script></div>
+  <div id="forced" data-diagram data-layout="dagre"><script type="text/plain">${staircase}</script></div>
+</main></body></html>`);
+
+  await new Client(origin).publish(dir, { slug: 'autoelk-test', title: 'Auto ELK', description: 'Test', entry: 'index.html', notice: false, excludes: [] });
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(`${origin}/artifacts/autoelk-test/`, { waitUntil: 'load' });
+    await page.waitForFunction(() => ['#auto', '#forced'].every(sel => {
+      const el = document.querySelector(sel);
+      return el?.getAttribute('data-state') === 'ready' && !el.hasAttribute('data-drawing');
+    }), { timeout: 25000 });
+    await page.waitForTimeout(200);
+
+    const res = await page.evaluate(() => {
+      const out: Record<string, { layout: string | undefined; auto: boolean; vbW: number; vbH: number; bottomOverflow: number }> = {};
+      for (const [key, sel] of [['auto', '#auto'], ['forced', '#forced']] as const) {
+        const el = document.querySelector(sel)!;
+        const stage = el.querySelector('.kit-dg-stage') as HTMLElement;
+        const vp = el.querySelector('.vnm-viewport')!.getBoundingClientRect();
+        const svg = el.querySelector('.vnm-world svg')!;
+        const sv = svg.getBoundingClientRect();
+        const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+        out[key] = {
+          layout: stage.dataset.layoutResolved,
+          auto: stage.dataset.layoutAuto === 'true',
+          vbW: Math.round(vb[2]),
+          vbH: Math.round(vb[3]),
+          bottomOverflow: Math.round(sv.bottom - vp.bottom),
+        };
+      }
+      return out;
+    });
+
+    assert.equal(res.auto.layout, 'elk', `Expected auto-ELK fallback on staircase, got ${JSON.stringify(res.auto)}`);
+    assert.equal(res.auto.auto, true, 'Expected data-layout-auto="true" when auto-ELK triggers');
+    assert.ok(res.auto.vbW < res.forced.vbW * 0.75, `Expected auto-ELK to be much narrower than forced Dagre: ${JSON.stringify(res)}`);
+    assert.ok(res.auto.bottomOverflow <= 1, `Expected zero bottom clipping on tall ELK diagram, got overflow=${res.auto.bottomOverflow}px`);
+    assert.equal(res.forced.layout, 'dagre', `Expected explicit data-layout="dagre" to stay on Dagre, got ${JSON.stringify(res.forced)}`);
+    assert.equal(res.forced.auto, false);
+  } finally {
+    await browser.close();
+  }
+});

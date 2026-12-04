@@ -163,3 +163,81 @@ test('lint captures per-section and tiled crops on tall pages, and skips them on
   assert.deepEqual(bands.map(s => s.section), ['part-01', 'part-02', 'part-03']);
   assert.ok(bands.every(s => !s.fullPage && isJpeg(s.data)));
 });
+
+test('lint warns diagram-too-wide when a rendered diagram shrinks too small at desktop width', {
+  skip: (!browserAvailable || !existsSync(path.join(path.resolve(new URL('..', import.meta.url).pathname), 'libs/dist/diagram.js'))) && 'Chromium or libs/dist not available',
+}, async t => {
+  const repoRoot = path.resolve(new URL('..', import.meta.url).pathname);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'artifact-lint-wide-dg-'));
+  const app = await buildApp({ dataDir: root, publicUrl: 'http://127.0.0.1', libsDir: path.join(repoRoot, 'libs/dist'), previews: true });
+  t.after(async () => { await app.close(); await rm(root, { recursive: true, force: true }); });
+  await app.listen({ port: 0, host: '127.0.0.1' });
+
+  const { cp } = await import('node:fs/promises');
+  const stage = path.join(root, '_stage');
+  await mkdir(stage, { recursive: true });
+  await cp(path.join(repoRoot, 'examples/reference/kit'), path.join(stage, 'kit'), { recursive: true });
+
+  const wideHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wide diagram</title><meta name="description" content="Tests diagram-too-wide lint warning.">
+<link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/porcelain/porcelain.css"><script src="kit/kit.js" defer></script></head><body><main class="wrap section">
+  <section id="arch"><h2>Architecture</h2>
+    <div id="wide-dg" data-diagram data-layout="dagre"><script type="text/plain">flowchart TB
+      subgraph S1["Stage 1"]
+        A1["Google Ads, Meta Ads + Merchant Center Feed"]
+        A2["GSC API, AI Bot Logs + Playwright Visual Diffs"]
+        A3["Orders, ECB FX + Competitor Landed Cost Feed"]
+        A4["Email AI + Live Chat + Site Search Telemetry"]
+      end
+      subgraph S2["Stage 2"]
+        B1["22 Built Timers + Deep GSC / Vision / FX Jobs"]
+        B2["14 Built Dashboard Views + 8 Studio Modules"]
+      end
+      subgraph S3["Stage 3"]
+        C1["Ads Agent (POAS & Search Terms Optimization)"]
+        C2["Merchandising Agent (Visual CRO & Price Tiers)"]
+        C3["Content & AEO Agent (SEO, FAQs & Fact Parity)"]
+        C4["Price Agent (14-Store Margin & FX Protection)"]
+      end
+      A1 --> B1
+      A2 --> B1
+      A3 --> B1
+      A4 --> B1
+      B1 --> B2
+      B1 --> C1
+      B1 --> C2
+      B1 --> C3
+      B1 --> C4</script></div>
+  </section>
+</main></body></html>`;
+
+  const compactHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compact diagram</title><meta name="description" content="Well-proportioned diagram.">
+<link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/porcelain/porcelain.css"><script src="kit/kit.js" defer></script></head><body><main class="wrap section">
+  <section id="arch"><h2>Architecture</h2>
+    <div id="ok-dg" data-diagram><script type="text/plain">flowchart TB
+      subgraph S1["Stage 1"]
+        A1["Signals"] --> B1["Collector"]
+      end
+      subgraph S2["Stage 2"]
+        B1 --> C1["Agent"]
+      end</script></div>
+  </section>
+</main></body></html>`;
+
+  const { Client } = await import('../src/client.js');
+  const origin = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
+  await writeFile(path.join(stage, 'index.html'), wideHtml);
+  await new Client(origin).publish(stage, { slug: 'wide-dg', title: 'Wide diagram', description: 'Wide', entry: 'index.html', notice: false, excludes: [] });
+  await writeFile(path.join(stage, 'index.html'), compactHtml);
+  await new Client(origin).publish(stage, { slug: 'ok-dg', title: 'Compact diagram', description: 'Compact', entry: 'index.html', notice: false, excludes: [] });
+
+  const wideRes = (await lint(app, 'wide-dg', { widths: [1440] })).json();
+  const finding = wideRes.findings.find((f: { check: string }) => f.check === 'diagram-too-wide');
+  assert.ok(finding, `Expected diagram-too-wide warning, got: ${JSON.stringify(wideRes.findings)}`);
+  assert.equal(finding.severity, 'warning');
+  assert.equal(finding.where, '#wide-dg');
+
+  const okRes = (await lint(app, 'ok-dg', { widths: [1440] })).json();
+  assert.equal(okRes.findings.some((f: { check: string }) => f.check === 'diagram-too-wide'), false, `Unexpected diagram-too-wide on compact diagram: ${JSON.stringify(okRes.findings)}`);
+});

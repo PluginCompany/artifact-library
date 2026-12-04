@@ -355,33 +355,34 @@ a.card:hover .thumb img{transform:scale(1.06)}
 
 /* Tables */
 /* A table is a card of its own (background, hairline border, rounded corners), also when a page wraps it in its own
-   scroll box; inside .table-wrap the wrap draws the card. Separate borders, because collapsed ones cannot be rounded. */
+   scroll box; inside .table-wrap the wrap draws the card. Separate borders, because collapsed ones cannot be rounded.
+   Plain <table> inside .table-wrap inherits full kit table styling even if the author omits class="table". */
 .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}
-table.table{--table-radius:var(--radius);width:100%;border-collapse:separate;border-spacing:0;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--table-radius)}
-.table-wrap>table.table{border:0;border-radius:0}
+:is(table.table,.table-wrap>table){--table-radius:var(--radius);width:100%;border-collapse:separate;border-spacing:0;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--table-radius)}
+.table-wrap>table{border:0;border-radius:0}
 table.table>:first-child>tr:first-child>:first-child{border-top-left-radius:calc(var(--table-radius) - 1px)}
 table.table>:first-child>tr:first-child>:last-child{border-top-right-radius:calc(var(--table-radius) - 1px)}
 table.table>:last-child>tr:last-child>:first-child{border-bottom-left-radius:calc(var(--table-radius) - 1px)}
 table.table>:last-child>tr:last-child>:last-child{border-bottom-right-radius:calc(var(--table-radius) - 1px)}
-.table-wrap>table.table tr>*{border-radius:0}
+.table-wrap>table tr>*{border-radius:0}
 /* Room between a heading and the table under it (bare, in .table-wrap or in a page's own wrapper) */
 :where(h2,h3,h4,h5,h6)+:is(.table-wrap,table.table,div:has(>table.table)){margin-top:12px}
-.table th,.table td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
-.table td ul,.table td ol{margin:0;padding-left:1.15em;display:grid;gap:4px}
-.table td li{margin:0}
-.table td p+p,.table td p+ul,.table td ul+p,.table td p+ol,.table td ol+p{margin-top:6px}
-.table td a{overflow-wrap:anywhere}
-.table td.nowrap,.table th.nowrap{white-space:nowrap}
-.table thead th{font:500 calc(11px*var(--label-scale)) var(--label);letter-spacing:calc(.07em*var(--label-k));text-transform:var(--label-case);color:var(--muted);background:var(--soft);white-space:nowrap;position:sticky;top:0}
-.table tbody tr:last-child td{border-bottom:0}
-.table tbody tr:hover{background:color-mix(in srgb,var(--soft) 70%,transparent)}
-.table td.num,.table th.num{text-align:right;font-variant-numeric:tabular-nums}
-@media (max-width:620px){.table th,.table td{padding:8px 10px}}
-.table.compact th,.table.compact td{padding:7px 12px}
-.table th[data-sort]{cursor:pointer;user-select:none}
-.table th[data-sort]::after{content:" ↕";opacity:.4}
-.table th[aria-sort="ascending"]::after{content:" ↑";opacity:1}
-.table th[aria-sort="descending"]::after{content:" ↓";opacity:1}
+:is(.table,.table-wrap>table) :is(th,td){padding:10px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+:is(.table,.table-wrap>table) td :is(ul,ol){margin:0;padding-left:1.15em;display:grid;gap:4px}
+:is(.table,.table-wrap>table) td li{margin:0}
+:is(.table,.table-wrap>table) td :is(p+p,p+ul,ul+p,p+ol,ol+p){margin-top:6px}
+:is(.table,.table-wrap>table) td a{overflow-wrap:anywhere}
+:is(.table,.table-wrap>table) :is(td,th).nowrap{white-space:nowrap}
+:is(.table,.table-wrap>table) thead th{font:500 calc(11px*var(--label-scale)) var(--label);letter-spacing:calc(.07em*var(--label-k));text-transform:var(--label-case);color:var(--muted);background:var(--soft);white-space:nowrap;position:sticky;top:0}
+:is(.table,.table-wrap>table) tbody tr:last-child td{border-bottom:0}
+:is(.table,.table-wrap>table) tbody tr:hover{background:color-mix(in srgb,var(--soft) 70%,transparent)}
+:is(.table,.table-wrap>table) :is(td,th).num{text-align:right;font-variant-numeric:tabular-nums}
+@media (max-width:620px){:is(.table,.table-wrap>table) :is(th,td){padding:8px 10px}}
+:is(.table,.table-wrap>table).compact :is(th,td){padding:7px 12px}
+:is(.table,.table-wrap>table) th[data-sort]{cursor:pointer;user-select:none}
+:is(.table,.table-wrap>table) th[data-sort]::after{content:" ↕";opacity:.4}
+:is(.table,.table-wrap>table) th[aria-sort="ascending"]::after{content:" ↑";opacity:1}
+:is(.table,.table-wrap>table) th[aria-sort="descending"]::after{content:" ↓";opacity:1}
 
 /* Accordions */
 details.fold{border:1px solid var(--line);border-radius:12px;background:var(--panel)}

@@ -384,3 +384,52 @@ test('collapsible and resizable .side navigation inside .shell works across tabl
     await browser.close();
   }
 });
+
+test('kit defaults to porcelain style and styles bare tables inside .table-wrap', {
+  skip: !browserAvailable && 'Chromium is not installed',
+}, async t => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'artifact-porcelain-table-'));
+  const app = await buildApp({ dataDir, publicUrl: 'http://127.0.0.1', previews: false });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const origin = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
+  t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+
+  const dir = path.join(dataDir, '_page');
+  await mkdir(dir, { recursive: true });
+  await cp(path.join(root, 'examples/reference/kit'), path.join(dir, 'kit'), { recursive: true });
+
+  await writeFile(path.join(dir, 'index.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Porcelain & Bare Table</title><link rel="stylesheet" href="kit/kit.css"><link rel="stylesheet" href="kit/themes/porcelain/porcelain.css"><script src="kit/kit.js" defer></script></head><body><main class="wrap section">
+  <div class="table-wrap" id="bare-wrap"><table><thead><tr><th>Mailbox</th><th>Replies</th><th>Share</th></tr></thead><tbody><tr><td><code>info@example.com</code></td><td>63</td><td>73.0%</td></tr></tbody></table></div>
+</main></body></html>`);
+
+  await new Client(origin).publish(dir, { slug: 'porcelain-table', title: 'Porcelain Table', description: 'Test', entry: 'index.html', notice: false, excludes: [] });
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.goto(`${origin}/artifacts/porcelain-table/`, { waitUntil: 'load' });
+    const res = await page.evaluate(() => {
+      const wrap = document.querySelector('#bare-wrap') as HTMLElement;
+      const tbl = wrap.querySelector('table') as HTMLElement;
+      const th = tbl.querySelector('th:nth-child(2)') as HTMLElement;
+      const td = tbl.querySelector('td') as HTMLElement;
+      const thStyle = getComputedStyle(th);
+      const tdStyle = getComputedStyle(td);
+      return {
+        styleAttr: document.documentElement.getAttribute('data-kit-style'),
+        tableW: Math.round(tbl.getBoundingClientRect().width),
+        wrapW: Math.round(wrap.clientWidth),
+        thAlign: thStyle.textAlign,
+        tdPadLeft: parseFloat(tdStyle.paddingLeft),
+        tdPadTop: parseFloat(tdStyle.paddingTop),
+      };
+    });
+    assert.equal(res.styleAttr, 'porcelain', 'Expected kit to open in porcelain style by default');
+    assert.ok(Math.abs(res.tableW - res.wrapW) <= 2, `Expected bare .table-wrap > table to span full card width: ${JSON.stringify(res)}`);
+    assert.equal(res.thAlign, 'left', `Expected bare .table-wrap > table th to be left-aligned, got ${res.thAlign}`);
+    assert.ok(res.tdPadLeft >= 14 && res.tdPadTop >= 10, `Expected full cell padding on bare .table-wrap > table, got ${JSON.stringify(res)}`);
+  } finally {
+    await browser.close();
+  }
+});

@@ -70,15 +70,15 @@ Agents read everything with `artifact feedback <slug>` and reply in a thread wit
 ```
 
 New slugs are published, existing ones updated. This folder is the source of truth:
-an update replaces the live content. Pages open in the Clean style (every page links
-`kit/themes/clean/clean.css` last); `KIT_THEME=bold ./publish.sh <slug>` or
-`KIT_THEME=porcelain ./publish.sh <slug>` publishes one that opens in Bold or Porcelain.
+an update replaces the live content. Pages open in the Porcelain style (every page links
+`kit/themes/porcelain/porcelain.css` last); `KIT_THEME=clean ./publish.sh <slug>` or
+`KIT_THEME=bold ./publish.sh <slug>` publishes one that opens in Clean or Bold.
 
 ## Conventions
 
 - **Tokens, not hex.** Colours come from `kit.css` tokens (`--accent`, `--thread`, `--good`…).
   Dark mode is a separate set of tokens, toggled with `[data-theme-toggle]`.
-- **Three styles:** Clean (the default), Porcelain and Bold, chosen by readers. Route the Bold
+- **Three styles:** Porcelain (the default), Clean and Bold, chosen by readers. Route the Bold
   signature details (heavy display weight, dashed rules, mono uppercase labels, status
   strips) through the theme tokens (`--w-heavy`, `--rule`, `--label`, `--strip`) so
   every style works.
